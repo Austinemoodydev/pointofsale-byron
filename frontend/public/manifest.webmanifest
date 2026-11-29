@@ -1,0 +1,60 @@
+{
+  "id": "/",
+  "name": "DukaOS Business Management",
+  "short_name": "DukaOS",
+  "description": "Sales, inventory, customers, accounting and operations for growing businesses.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "categories": ["business", "finance", "productivity"],
+  "lang": "en-KE",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/icons/dukaos-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/dukaos-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/dukaos-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Point of Sale",
+      "short_name": "POS",
+      "description": "Open the DukaOS point of sale",
+      "url": "/pos",
+      "icons": [{ "src": "/icons/dukaos-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Products",
+      "short_name": "Products",
+      "description": "Open the product catalogue",
+      "url": "/products",
+      "icons": [{ "src": "/icons/dukaos-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Sales",
+      "short_name": "Sales",
+      "description": "Review sales activity",
+      "url": "/sales",
+      "icons": [{ "src": "/icons/dukaos-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

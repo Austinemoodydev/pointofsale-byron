@@ -1,0 +1,15 @@
+venv/
+__pycache__/
+*.pyc
+.env
+db.sqlite3
+media/
+staticfiles/
+.idea/
+.vscode/node_modules/
+**/node_modules/
+frontend/build/
+*.backup*
+**/*.backup*
+backup-*/
+test_register.json

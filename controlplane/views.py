@@ -1,0 +1,129 @@
+from django.db import transaction
+from django.db.models import Count, Q
+from django.utils import timezone
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.models import User, UserSession
+from businesses.models import Business
+from .models import PlatformAuditLog, TenantAccount
+from .permissions import IsPlatformAdministrator
+
+
+def client_ip(request):
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    return (forwarded.split(",")[0].strip() if forwarded else request.META.get("REMOTE_ADDR")) or None
+
+
+def audit(request, action, business=None, target_user=None, reason="", metadata=None):
+    return PlatformAuditLog.objects.create(actor=request.user, business=business, target_user=target_user, action=action, reason=reason, metadata=metadata or {}, ip_address=client_ip(request), user_agent=request.META.get("HTTP_USER_AGENT", "")[:500])
+
+
+def tenant_data(business):
+    account, _ = TenantAccount.objects.get_or_create(business=business)
+    return {"id": business.id, "name": business.name, "trading_name": business.trading_name, "email": business.email, "phone": business.phone, "is_active": business.is_active, "created_at": business.created_at, "branches": getattr(business, "branch_count", business.branches.count()), "users": getattr(business, "user_count", business.users.count()), "active_users": getattr(business, "active_user_count", business.users.filter(is_active=True).count()), "status": account.status, "plan_name": account.plan_name, "trial_ends_at": account.trial_ends_at, "subscription_ends_at": account.subscription_ends_at, "suspension_reason": account.suspension_reason, "internal_note": account.internal_note}
+
+
+class DashboardAPIView(APIView):
+    permission_classes = [IsPlatformAdministrator]
+    def get(self, request):
+        statuses = {row["status"]: row["count"] for row in TenantAccount.objects.values("status").annotate(count=Count("id"))}
+        return Response({"businesses": Business.objects.count(), "active_businesses": Business.objects.filter(is_active=True).count(), "users": User.objects.filter(business__isnull=False).count(), "active_users": User.objects.filter(business__isnull=False, is_active=True).count(), "active_sessions": UserSession.objects.filter(revoked_at__isnull=True).count(), "subscriptions": statuses, "recent_audit": audit_rows(PlatformAuditLog.objects.select_related("actor", "business", "target_user")[:10])})
+
+
+class TenantListAPIView(APIView):
+    permission_classes = [IsPlatformAdministrator]
+    def get(self, request):
+        qs = Business.objects.annotate(branch_count=Count("branches", distinct=True), user_count=Count("users", distinct=True), active_user_count=Count("users", filter=Q(users__is_active=True), distinct=True)).order_by("name")
+        search = request.query_params.get("search", "").strip()
+        if search: qs = qs.filter(Q(name__icontains=search) | Q(trading_name__icontains=search) | Q(phone__icontains=search) | Q(email__icontains=search))
+        return Response([tenant_data(item) for item in qs[:200]])
+
+
+class TenantDetailAPIView(APIView):
+    permission_classes = [IsPlatformAdministrator]
+    def get(self, request, pk):
+        business = Business.objects.filter(pk=pk).first()
+        if not business: return Response({"detail": "Tenant not found."}, status=404)
+        data = tenant_data(business)
+        data["users_detail"] = user_rows(business.users.select_related("branch").order_by("first_name", "username"))
+        return Response(data)
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        business = Business.objects.select_for_update().filter(pk=pk).first()
+        if not business: return Response({"detail": "Tenant not found."}, status=404)
+        account, _ = TenantAccount.objects.select_for_update().get_or_create(business=business)
+        for field in ["plan_name", "trial_ends_at", "subscription_ends_at", "internal_note"]:
+            if field in request.data: setattr(account, field, request.data[field] or None if field.endswith("_at") else request.data[field])
+        account.save()
+        audit(request, "tenant_updated", business=business, metadata={"fields": list(request.data.keys())})
+        return Response(tenant_data(business))
+
+
+class TenantStatusAPIView(APIView):
+    permission_classes = [IsPlatformAdministrator]
+    @transaction.atomic
+    def post(self, request, pk):
+        business = Business.objects.select_for_update().filter(pk=pk).first()
+        if not business: return Response({"detail": "Tenant not found."}, status=404)
+        action = request.data.get("action")
+        reason = str(request.data.get("reason", "")).strip()
+        if action not in ["activate", "suspend", "mark_past_due"]: return Response({"detail": "Invalid tenant action."}, status=400)
+        if action in ["suspend", "mark_past_due"] and not reason: return Response({"detail": "A reason is required."}, status=400)
+        account, _ = TenantAccount.objects.select_for_update().get_or_create(business=business)
+        if action == "activate":
+            business.is_active = True; account.status = "active"; account.suspension_reason = ""; account.suspended_at = None; account.suspended_by = None
+        elif action == "suspend":
+            business.is_active = False; account.status = "suspended"; account.suspension_reason = reason; account.suspended_at = timezone.now(); account.suspended_by = request.user
+        else:
+            account.status = "past_due"; account.suspension_reason = reason
+        business.save(update_fields=["is_active", "updated_at"]); account.save()
+        if action == "suspend": UserSession.objects.filter(user__business=business, revoked_at__isnull=True).update(revoked_at=timezone.now(), revoked_by=request.user)
+        audit(request, f"tenant_{action}", business=business, reason=reason)
+        return Response(tenant_data(business))
+
+
+def user_rows(users):
+    return [{"id": u.id, "name": u.get_full_name() or u.username, "username": u.username, "phone": u.phone, "role": u.role, "business_id": u.business_id, "business_name": u.business.name if u.business_id else None, "branch_name": u.branch.name if u.branch_id else None, "is_active": u.is_active, "last_login": u.last_login, "created_at": u.created_at} for u in users]
+
+
+class PlatformUserListAPIView(APIView):
+    permission_classes = [IsPlatformAdministrator]
+    def get(self, request):
+        qs = User.objects.filter(business__isnull=False).select_related("business", "branch").order_by("-created_at")
+        if request.query_params.get("business_id"): qs = qs.filter(business_id=request.query_params["business_id"])
+        search = request.query_params.get("search", "").strip()
+        if search: qs = qs.filter(Q(username__icontains=search) | Q(phone__icontains=search) | Q(first_name__icontains=search) | Q(last_name__icontains=search))
+        return Response(user_rows(qs[:300]))
+
+
+class PlatformUserActionAPIView(APIView):
+    permission_classes = [IsPlatformAdministrator]
+    @transaction.atomic
+    def post(self, request, pk):
+        target = User.objects.select_for_update().select_related("business").filter(pk=pk, business__isnull=False).first()
+        if not target: return Response({"detail": "User not found."}, status=404)
+        action = request.data.get("action"); reason = str(request.data.get("reason", "")).strip()
+        if action not in ["activate", "deactivate", "revoke_sessions"]: return Response({"detail": "Invalid user action."}, status=400)
+        if action == "deactivate" and not reason: return Response({"detail": "A reason is required."}, status=400)
+        if action in ["activate", "deactivate"]:
+            target.is_active = action == "activate"; target.save(update_fields=["is_active", "updated_at"])
+        revoked = 0
+        if action in ["deactivate", "revoke_sessions"]:
+            revoked = UserSession.objects.filter(user=target, revoked_at__isnull=True).update(revoked_at=timezone.now(), revoked_by=request.user)
+        audit(request, f"user_{action}", business=target.business, target_user=target, reason=reason, metadata={"sessions_revoked": revoked})
+        return Response(user_rows([target])[0])
+
+
+def audit_rows(qs):
+    return [{"id": row.id, "action": row.action, "actor": row.actor.get_full_name() or row.actor.username if row.actor else "System", "business_id": row.business_id, "business_name": row.business.name if row.business else None, "target_user": (row.target_user.get_full_name() or row.target_user.username) if row.target_user else None, "reason": row.reason, "metadata": row.metadata, "ip_address": row.ip_address, "created_at": row.created_at} for row in qs]
+
+
+class PlatformAuditAPIView(APIView):
+    permission_classes = [IsPlatformAdministrator]
+    def get(self, request):
+        qs = PlatformAuditLog.objects.select_related("actor", "business", "target_user")
+        if request.query_params.get("business_id"): qs = qs.filter(business_id=request.query_params["business_id"])
+        if request.query_params.get("action"): qs = qs.filter(action=request.query_params["action"])
+        return Response(audit_rows(qs[:300]))
