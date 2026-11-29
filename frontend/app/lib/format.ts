@@ -1,5 +1,6 @@
 export type MoneyOptions = {
     precision?: "whole" | "two";
+    currency?: string;
 };
 
 const kesFormatters: Record<NonNullable<MoneyOptions["precision"]>, Intl.NumberFormat> = {
@@ -19,6 +20,14 @@ const kesFormatters: Record<NonNullable<MoneyOptions["precision"]>, Intl.NumberF
 
 export function money(value: number | string | null | undefined, options: MoneyOptions = {}) {
     const amount = Number(value);
+    if (options.currency && options.currency !== "KES") {
+        return new Intl.NumberFormat("en-KE", {
+            style: "currency",
+            currency: options.currency,
+            minimumFractionDigits: options.precision === "whole" ? 0 : 2,
+            maximumFractionDigits: options.precision === "whole" ? 0 : 2,
+        }).format(Number.isFinite(amount) ? amount : 0);
+    }
     return kesFormatters[options.precision ?? "two"].format(Number.isFinite(amount) ? amount : 0);
 }
 

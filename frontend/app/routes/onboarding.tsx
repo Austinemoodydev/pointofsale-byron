@@ -1,3 +1,4 @@
+import { Field as UIField } from "../components/ui/Field";
 import {
     useEffect,
     useMemo,
@@ -547,7 +548,7 @@ export default function Onboarding() {
         return (
             <main className="grid min-h-screen place-items-center bg-slate-50">
                 <div className="text-center">
-                    <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-indigo-600" />
+                    <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-brand-600" />
 
                     <p className="mt-3 text-sm text-slate-500">
                         Loading DukaOS
@@ -582,7 +583,7 @@ export default function Onboarding() {
                 <header className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                     <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
                         <div>
-                            <p className="text-sm font-semibold text-indigo-600">
+                            <p className="text-sm font-semibold text-brand-600">
                                 DukaOS
                                 Business Setup
                             </p>
@@ -607,14 +608,14 @@ export default function Onboarding() {
                                 readiness
                             </span>
 
-                            <span className="font-bold text-indigo-600">
+                            <span className="font-bold text-brand-600">
                                 {progress}%
                             </span>
                         </div>
 
                         <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
                             <div
-                                className="h-full rounded-full bg-indigo-600 transition-all"
+                                className="h-full rounded-full bg-brand-600 transition-all"
                                 style={{
                                     width: `${progress}%`,
                                 }}
@@ -658,7 +659,7 @@ export default function Onboarding() {
                                             }
                                             className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${
                                                 active
-                                                    ? "bg-indigo-50 font-semibold text-indigo-700"
+                                                    ? "bg-brand-50 font-semibold text-brand-700"
                                                     : "text-slate-600 hover:bg-slate-50"
                                             }`}
                                         >
@@ -668,7 +669,7 @@ export default function Onboarding() {
                                                     config
                                                         .business_settings
                                                         .onboarding_step
-                                                        ? "bg-indigo-600 text-white"
+                                                        ? "bg-brand-600 text-white"
                                                         : "bg-slate-100 text-slate-500"
                                                 }`}
                                             >
@@ -1177,7 +1178,7 @@ export default function Onboarding() {
                                                 "/products/new",
                                             )
                                         }
-                                        className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
+                                        className="rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
                                     >
                                         Add
                                         product
@@ -1414,13 +1415,13 @@ export default function Onboarding() {
                                     )}
                                 </div>
 
-                                <div className="mt-5 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
-                                    <p className="font-semibold text-indigo-900">
+                                <div className="mt-5 rounded-xl border border-brand-100 bg-brand-50 p-4">
+                                    <p className="font-semibold text-brand-900">
                                         Phone
                                         login
                                     </p>
 
-                                    <p className="mt-1 text-sm text-indigo-700">
+                                    <p className="mt-1 text-sm text-brand-700">
                                         A
                                         password
                                         is not
@@ -1446,7 +1447,7 @@ export default function Onboarding() {
                                                 "_blank",
                                             )
                                         }
-                                        className="mt-3 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"
+                                        className="mt-3 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white"
                                     >
                                         Preview
                                         staff
@@ -1462,7 +1463,7 @@ export default function Onboarding() {
                                     onClick={() =>
                                         void createStaff()
                                     }
-                                    className="mt-5 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                                    className="mt-5 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                                 >
                                     Create
                                     staff
@@ -1496,7 +1497,7 @@ export default function Onboarding() {
                                             "/settings",
                                         )
                                     }
-                                    className="mt-5 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
+                                    className="mt-5 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
                                 >
                                     Open
                                     payment
@@ -1610,7 +1611,7 @@ export default function Onboarding() {
                                         onClick={() =>
                                             void finishOnboarding()
                                         }
-                                        className="mt-6 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                        className="mt-6 rounded-xl bg-brand-600 px-6 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
                                     >
                                         Finish
                                         setup
@@ -1657,7 +1658,7 @@ export default function Onboarding() {
                                                 ),
                                             )
                                         }
-                                        className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                                        className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                                     >
                                         {saving
                                             ? "Saving..."
@@ -1764,41 +1765,5 @@ function StatusCard({
 }
 
 
-function Field({
-    label,
-    value,
-    onChange,
-    type = "text",
-    placeholder = "",
-}: {
-    label: string;
-    value: string;
-    onChange: (
-        value: string,
-    ) => void;
-    type?: string;
-    placeholder?: string;
-}) {
-    return (
-        <label className="text-sm font-medium text-slate-700">
-            {label}
+function Field({ label, value, onChange, type = "text", placeholder = "" }: { label: string; value: string; onChange: (value: string) => void; type?: string; placeholder?: string }) { const id = `onboarding-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; return <UIField id={id} label={label}><input type={type} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none transition focus:border-brand-600" /></UIField>; }
 
-            <input
-                type={type}
-                value={value}
-                placeholder={
-                    placeholder
-                }
-                onChange={(
-                    event,
-                ) =>
-                    onChange(
-                        event.target
-                            .value,
-                    )
-                }
-                className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100"
-            />
-        </label>
-    );
-}

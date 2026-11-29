@@ -14,6 +14,7 @@ import { useToast } from "../components/ui/Toast";
 import { Modal } from "../components/ui/Modal";
 import { useAuth } from "../context/AuthContext";
 import { getLabels } from "../lib/businessPresets";
+import { money } from "../lib/format";
 import { cacheProducts, clearOfflineCart, getCachedProducts, getOfflineCart, getOfflineSales, queueOfflineSale, saveOfflineCart, updateOfflineSale, type OfflineQueuedSale } from "../lib/offline-db";
 import { useOnlineStatus } from "../hooks/use-online-status";
 import {
@@ -789,10 +790,7 @@ export default function POS() {
     }, [products, posOnline]);
 
     function formatMoney(value: string | number) {
-        return new Intl.NumberFormat("en-KE", {
-            style: "currency",
-            currency: businessConfig?.business.currency || "KES",
-        }).format(Number(value));
+        return money(value, { currency: businessConfig?.business.currency || "KES" });
     }
 
     function formatHeldAge(value: string) {
@@ -2494,7 +2492,7 @@ export default function POS() {
                             </div>
                             {shiftError && <div className="mt-1 text-sm text-red-700">{shiftError}</div>}
                         </div>
-                        {!shiftOpen && <button type="button" onClick={() => { setShiftError(""); setShowOpenShiftModal(true); }} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Open Shift</button>}
+                        {!shiftOpen && <button type="button" onClick={() => { setShiftError(""); setShowOpenShiftModal(true); }} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Open Shift</button>}
                     </div>
                     {cashierShift && shiftOpen && <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                         <ShiftKPI label="Opening Float" value={formatMoney(cashierShift.opening_float)} />
@@ -2528,7 +2526,7 @@ export default function POS() {
                                 <button
                                     type="submit"
                                     disabled={isSearching || !code.trim()}
-                                    className="rounded-lg bg-slate-900 px-6 py-3 font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="rounded-lg bg-brand-600 px-6 py-3 font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     {isSearching ? "Searching..." : "Add"}
                                 </button>
@@ -2571,7 +2569,7 @@ export default function POS() {
                                         disabled={isCheckingOut}
                                         onClick={() => setSelectedCategory(null)}
                                         className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium ${selectedCategory === null
-                                                ? "bg-slate-900 text-white"
+                                                ? "bg-brand-600 text-white"
                                                 : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                             }`}
                                     >
@@ -2583,7 +2581,7 @@ export default function POS() {
                                             type="button"
                                             onClick={() => setSelectedCategory(category.id)}
                                             className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium ${selectedCategory === category.id
-                                                    ? "bg-slate-900 text-white"
+                                                    ? "bg-brand-600 text-white"
                                                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                                 }`}
                                         >
@@ -2930,7 +2928,7 @@ export default function POS() {
                             <div className="mt-5 rounded-xl border bg-slate-50 p-4">
                                 <p className="mb-3 text-sm font-medium">Sale Discount</p>
                                 <div className="mb-3 rounded-lg border bg-white px-3 py-2 text-xs">{canApplyDiscount ? <>Discount authority: <strong>{discountUnlimited ? "Unlimited" : `Up to ${maxDiscountPercentage}%`}</strong></> : <span className="font-medium text-amber-700">Your account cannot apply discounts.</span>}</div>
-                                <div className="grid grid-cols-3 gap-2">{([['none', 'None'], ['fixed', 'KES'], ['percentage', '%']] as const).map(([type, label]) => <button key={type} type="button" disabled={!posOnline} onClick={() => updateSaleDiscount(type, type === "none" ? 0 : saleDiscountValue)} className={`rounded-lg border px-2 py-2 text-xs disabled:opacity-40 ${saleDiscountType === type ? "bg-slate-900 text-white" : "bg-white"}`}>{label}</button>)}</div>
+                                <div className="grid grid-cols-3 gap-2">{([['none', 'None'], ['fixed', 'KES'], ['percentage', '%']] as const).map(([type, label]) => <button key={type} type="button" disabled={!posOnline} onClick={() => updateSaleDiscount(type, type === "none" ? 0 : saleDiscountValue)} className={`rounded-lg border px-2 py-2 text-xs disabled:opacity-40 ${saleDiscountType === type ? "bg-brand-600 text-white" : "bg-white"}`}>{label}</button>)}</div>
                                 {saleDiscountType !== "none" && <input type="number" disabled={!posOnline} min="0" max={saleDiscountType === "percentage" ? 100 : afterItemDiscount} step="0.01" value={saleDiscountValue} onChange={(e) => updateSaleDiscount(saleDiscountType, Number(e.target.value))} className="mt-3 w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-40" />}
                                 {!posOnline && <p className="mt-2 text-xs text-amber-700">Discounts are unavailable offline because authorization requires a connection.</p>}
                                 {discountNeedsApproval && (
@@ -2996,7 +2994,7 @@ export default function POS() {
                         <label className="block text-sm font-medium text-slate-700">Reason<textarea required value={movementReason} onChange={(event) => setMovementReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-3" /></label>
                         <label className="block text-sm font-medium text-slate-700">Reference (optional)<input value={movementReference} onChange={(event) => setMovementReference(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
                         {shiftError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{shiftError}</div>}
-                        <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowCashMovementModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button disabled={isSavingMovement || !movementReason.trim()} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSavingMovement ? "Saving..." : "Record Movement"}</button></div>
+                        <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowCashMovementModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button disabled={isSavingMovement || !movementReason.trim()} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSavingMovement ? "Saving..." : "Record Movement"}</button></div>
                     </form>
                 </Modal>
             )}
@@ -3010,7 +3008,7 @@ export default function POS() {
                         </div>
                         <label className="block text-sm font-medium text-slate-700">Opening Float<input required type="number" min="0" step="0.01" value={openingFloat} onChange={(event) => setOpeningFloat(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
                         {shiftError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{shiftError}</div>}
-                        <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowOpenShiftModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button disabled={isOpeningShift} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isOpeningShift ? "Opening..." : "Open Shift"}</button></div>
+                        <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowOpenShiftModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button disabled={isOpeningShift} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isOpeningShift ? "Opening..." : "Open Shift"}</button></div>
                     </form>
                 </Modal>
             )}
@@ -3068,7 +3066,7 @@ export default function POS() {
                         <div className="flex justify-between border-b p-5"><div><h2 className="text-lg font-semibold">Held Sales</h2><p className="text-sm text-slate-500">Resume a parked customer sale.</p></div><button type="button" onClick={() => setShowHeldSales(false)}>×</button></div>
                         <div className="max-h-[70vh] overflow-y-auto p-5">
                             {holdError && <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{holdError}</div>}
-                            {isLoadingHeldSales ? <p className="py-12 text-center">Loading held sales...</p> : !heldSales.length ? <p className="py-12 text-center">No held sales</p> : <div className="space-y-3">{heldSales.map((sale) => <div key={sale.id} className="rounded-xl border p-4"><div className="flex justify-between gap-4"><div><h3 className="font-semibold">{sale.hold_label || "Held Sale"}</h3><p className="text-xs text-slate-500">{sale.sale_number}</p><p className="mt-1 text-xs font-medium text-blue-700">{sale.customer_name ? `Customer: ${sale.customer_name}` : "Walk-in Customer"}</p>{sale.hold_note && <p className="mt-2 text-sm">{sale.hold_note}</p>}<p className="mt-2 text-xs text-slate-500">Held {formatHeldAge(sale.updated_at)} ago</p><p className="mt-1 font-semibold text-slate-900">{formatMoney(sale.total)}</p><p className="text-xs text-slate-500">{sale.items.length} item{sale.items.length === 1 ? "" : "s"}</p></div><div className="flex gap-2"><button type="button" onClick={() => void cancelHeldSale(sale)} className="rounded-lg border border-red-200 px-3 py-2 text-red-600">Cancel</button><button type="button" onClick={() => void resumeHeldSale(sale)} className="rounded-lg bg-slate-900 px-4 py-2 text-white">Resume</button></div></div></div>)}</div>}
+                            {isLoadingHeldSales ? <p className="py-12 text-center">Loading held sales...</p> : !heldSales.length ? <p className="py-12 text-center">No held sales</p> : <div className="space-y-3">{heldSales.map((sale) => <div key={sale.id} className="rounded-xl border p-4"><div className="flex justify-between gap-4"><div><h3 className="font-semibold">{sale.hold_label || "Held Sale"}</h3><p className="text-xs text-slate-500">{sale.sale_number}</p><p className="mt-1 text-xs font-medium text-blue-700">{sale.customer_name ? `Customer: ${sale.customer_name}` : "Walk-in Customer"}</p>{sale.hold_note && <p className="mt-2 text-sm">{sale.hold_note}</p>}<p className="mt-2 text-xs text-slate-500">Held {formatHeldAge(sale.updated_at)} ago</p><p className="mt-1 font-semibold text-slate-900">{formatMoney(sale.total)}</p><p className="text-xs text-slate-500">{sale.items.length} item{sale.items.length === 1 ? "" : "s"}</p></div><div className="flex gap-2"><button type="button" onClick={() => void cancelHeldSale(sale)} className="rounded-lg border border-red-200 px-3 py-2 text-red-600">Cancel</button><button type="button" onClick={() => void resumeHeldSale(sale)} className="rounded-lg bg-brand-600 px-4 py-2 text-white">Resume</button></div></div></div>)}</div>}
                         </div>
                     </div>
                 </Modal>
@@ -3106,7 +3104,7 @@ export default function POS() {
                                         <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">Payment is already complete. Finalize this sale to deduct stock and post accounting.</div>
                                     ) : (
                                         <div className="space-y-4">
-                                            <div className="grid grid-cols-3 gap-2">{(["cash", "bank", "credit"] as const).filter((method) => paymentMethodEnabled(method)).map((method) => <button key={method} type="button" disabled={method === "credit" && !selectedRecoverySale.customer} onClick={() => setRecoveryPaymentMethod(method)} className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40 ${recoveryPaymentMethod === method ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200"}`}>{method.toUpperCase()}</button>)}</div>
+                                            <div className="grid grid-cols-3 gap-2">{(["cash", "bank", "credit"] as const).filter((method) => paymentMethodEnabled(method)).map((method) => <button key={method} type="button" disabled={method === "credit" && !selectedRecoverySale.customer} onClick={() => setRecoveryPaymentMethod(method)} className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40 ${recoveryPaymentMethod === method ? "border-slate-900 bg-brand-600 text-white" : "border-slate-200"}`}>{method.toUpperCase()}</button>)}</div>
                                             {recoveryPaymentMethod === "cash" && <label className="block text-sm font-medium">Cash Received<input type="number" min="0" step="0.01" value={recoveryCashReceived} onChange={(event) => setRecoveryCashReceived(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label>}
                                             {recoveryPaymentMethod === "bank" && <label className="block text-sm font-medium">Bank Reference<input value={recoveryBankReference} onChange={(event) => setRecoveryBankReference(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label>}
                                             {recoveryPaymentMethod === "credit" && !selectedRecoverySale.customer && <div className="text-sm text-red-700">A customer is required for credit recovery.</div>}
@@ -3133,7 +3131,7 @@ export default function POS() {
                         <div className="border-b border-slate-200 p-5">
                             <div className="flex flex-col gap-3 sm:flex-row">
                                 <input type="search" autoFocus value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Search name or phone..." className="min-w-0 flex-1 rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-slate-500" />
-                                <button type="button" onClick={() => { setCustomerError(""); setShowQuickCustomer(true); }} className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-medium text-white hover:bg-slate-800">+ New Customer</button>
+                                <button type="button" onClick={() => { setCustomerError(""); setShowQuickCustomer(true); }} className="rounded-lg bg-brand-600 px-4 py-3 text-sm font-medium text-white hover:bg-brand-700">+ New Customer</button>
                             </div>
                         </div>
                         <div className="max-h-[60vh] overflow-y-auto p-5">
@@ -3325,7 +3323,7 @@ export default function POS() {
                                             setPaymentMethod(method.method_type);
                                         }}
                                         className={`rounded-lg border px-3 py-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${paymentMethod === method.method_type
-                                                ? "border-slate-900 bg-slate-900 text-white"
+                                                ? "border-slate-900 bg-brand-600 text-white"
                                                 : "border-slate-200 text-slate-700"
                                             }`}
                                     >
@@ -3344,7 +3342,7 @@ export default function POS() {
                                             setPaymentMethod("split");
                                         }}
                                         className={`rounded-lg border px-3 py-3 text-sm font-medium ${paymentMethod === "split"
-                                            ? "border-slate-900 bg-slate-900 text-white"
+                                            ? "border-slate-900 bg-brand-600 text-white"
                                             : "border-slate-200 text-slate-700"
                                         }`}
                                     >
@@ -3378,7 +3376,7 @@ export default function POS() {
                                         }}
                                         className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
                                     />
-                                    <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(amountDueAfterLoyalty.toFixed(2)); focusCashAmount(); }} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Exact Cash</button>{cashPresets.map((amount) => <button key={amount} type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(amount.toFixed(2)); focusCashAmount(); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">{formatMoney(amount)}</button>)}</div>
+                                    <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(amountDueAfterLoyalty.toFixed(2)); focusCashAmount(); }} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Exact Cash</button>{cashPresets.map((amount) => <button key={amount} type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(amount.toFixed(2)); focusCashAmount(); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">{formatMoney(amount)}</button>)}</div>
                                     <div className="mt-4 rounded-xl border bg-slate-50 p-4"><div className="text-xs font-medium uppercase tracking-wide text-slate-500">Change</div><div className="mt-1 text-3xl font-bold text-slate-900">{formatMoney(cashChange)}</div></div>
                                     {cashReceived && cashInsufficient && <div className="mt-2 text-sm font-medium text-red-600">Cash received is below the amount due.</div>}
                                 </div>
@@ -3572,7 +3570,7 @@ export default function POS() {
                             <div><h2 className="text-xl font-bold text-slate-900">Offline Sale Review Center</h2><p className="mt-1 text-sm text-slate-500">Resolve cash sales that could not be synchronized automatically.</p></div>
                             <button type="button" onClick={() => { setShowOfflineReviews(false); setSelectedOfflineReview(null); setOfflineReviewError(""); }} className="rounded-lg border px-3 py-2 text-sm">Close</button>
                         </div>
-                        <div className="border-b px-6 py-3"><div className="flex flex-wrap gap-2">{(["pending", "resolved", "rejected"] as const).map((reviewStatus) => <button key={reviewStatus} type="button" onClick={() => { setOfflineReviewStatusFilter(reviewStatus); setSelectedOfflineReview(null); setOfflineReviewNote(""); void loadOfflineReviews(reviewStatus); }} className={`rounded-lg border px-3 py-2 text-sm font-medium ${offlineReviewStatusFilter === reviewStatus ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}>{reviewStatus[0].toUpperCase() + reviewStatus.slice(1)}</button>)}</div></div>
+                        <div className="border-b px-6 py-3"><div className="flex flex-wrap gap-2">{(["pending", "resolved", "rejected"] as const).map((reviewStatus) => <button key={reviewStatus} type="button" onClick={() => { setOfflineReviewStatusFilter(reviewStatus); setSelectedOfflineReview(null); setOfflineReviewNote(""); void loadOfflineReviews(reviewStatus); }} className={`rounded-lg border px-3 py-2 text-sm font-medium ${offlineReviewStatusFilter === reviewStatus ? "bg-brand-600 text-white" : "bg-white text-slate-700"}`}>{reviewStatus[0].toUpperCase() + reviewStatus.slice(1)}</button>)}</div></div>
                         <div className="grid h-[68vh] min-h-0 md:grid-cols-[340px_1fr]">
                             <div className="overflow-y-auto border-r bg-slate-50 p-4">
                                 {offlineReviewLoading && <div className="py-8 text-center text-sm text-slate-500">Loading reviews...</div>}
@@ -3588,7 +3586,7 @@ export default function POS() {
                                     <div><h4 className="mb-3 font-semibold">Offline Sale Items</h4><div className="overflow-hidden rounded-xl border">{selectedOfflineReview.payload?.items?.map((item, index) => <div key={`${item.product_id}-${item.variant_id ?? "base"}-${index}`} className="grid grid-cols-3 gap-3 border-b px-4 py-3 text-sm last:border-b-0"><div><div className="text-xs text-slate-500">Product</div><div className="font-medium">#{item.product_id}{item.variant_id ? ` / Variant #${item.variant_id}` : ""}</div></div><div><div className="text-xs text-slate-500">Quantity</div><div className="font-medium">{item.quantity}</div></div><div><div className="text-xs text-slate-500">Offline Price</div><div className="font-medium">{formatMoney(Number(item.expected_unit_price))}</div></div></div>)}</div></div>
                                     <div><label className="mb-2 block text-sm font-medium text-slate-700">Manager Note</label><textarea rows={3} value={offlineReviewNote} disabled={selectedOfflineReview.status !== "pending"} onChange={(event) => setOfflineReviewNote(event.target.value)} placeholder="Explain the resolution..." className="w-full rounded-xl border px-3 py-3 text-sm disabled:bg-slate-50" /></div>
                                     {offlineReviewError && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{offlineReviewError}</div>}
-                                    {selectedOfflineReview.status === "pending" && <div className="flex flex-wrap gap-3 border-t pt-5"><button type="button" disabled={offlineReviewResolving} onClick={() => void handleOfflineReviewAction("retry")} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{offlineReviewResolving ? "Processing..." : "Retry Sync"}</button>{selectedOfflineReview.conflict_type === "price_changed" && <button type="button" disabled={offlineReviewResolving} onClick={async () => { if (await confirm({ title: "Honor offline price?", message: "This creates an audited manager price override at the original offline price.", confirmLabel: "Honor price", variant: "danger" })) await handleOfflineReviewAction("honor_offline_price"); }} className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Honor Offline Price</button>}<button type="button" disabled={offlineReviewResolving} onClick={async () => { if (await confirm({ title: "Reject offline cash sale?", message: "The physical cash from this sale will need manual resolution.", confirmLabel: "Reject sale", variant: "danger" })) await handleOfflineReviewAction("reject"); }} className="rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Reject</button></div>}
+                                    {selectedOfflineReview.status === "pending" && <div className="flex flex-wrap gap-3 border-t pt-5"><button type="button" disabled={offlineReviewResolving} onClick={() => void handleOfflineReviewAction("retry")} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{offlineReviewResolving ? "Processing..." : "Retry Sync"}</button>{selectedOfflineReview.conflict_type === "price_changed" && <button type="button" disabled={offlineReviewResolving} onClick={async () => { if (await confirm({ title: "Honor offline price?", message: "This creates an audited manager price override at the original offline price.", confirmLabel: "Honor price", variant: "danger" })) await handleOfflineReviewAction("honor_offline_price"); }} className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Honor Offline Price</button>}<button type="button" disabled={offlineReviewResolving} onClick={async () => { if (await confirm({ title: "Reject offline cash sale?", message: "The physical cash from this sale will need manual resolution.", confirmLabel: "Reject sale", variant: "danger" })) await handleOfflineReviewAction("reject"); }} className="rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Reject</button></div>}
                                     {selectedOfflineReview.status !== "pending" && <div className="rounded-xl border bg-slate-50 p-4"><div className="font-semibold">{selectedOfflineReview.status.toUpperCase()}</div>{selectedOfflineReview.reviewed_by_name && <div className="mt-2 text-sm text-slate-600">Reviewed by: {selectedOfflineReview.reviewed_by_name}</div>}{selectedOfflineReview.review_note && <div className="mt-2 text-sm text-slate-600">Note: {selectedOfflineReview.review_note}</div>}{selectedOfflineReview.server_sale && <div className="mt-2 text-sm font-medium text-emerald-700">Server Sale #{selectedOfflineReview.server_sale}</div>}</div>}
                                 </div>}
                             </div>
@@ -3601,13 +3599,13 @@ export default function POS() {
                 <Modal open={true} onClose={() => setShowReceipts(false)} title="Recent Receipts" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
                         <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">Recent Receipts</h2><button type="button" onClick={() => setShowReceipts(false)} className="text-slate-500">Close</button></div>
-                        <div className="mt-4 flex gap-2"><input value={receiptSearch} onChange={(event) => setReceiptSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void loadReceipts(); }} placeholder="Sale number, customer, phone or payment reference" className="min-w-0 flex-1 rounded-lg border px-3 py-2" /><button type="button" onClick={() => void loadReceipts()} className="rounded-lg bg-slate-900 px-4 py-2 text-white">Search</button></div>
+                        <div className="mt-4 flex gap-2"><input value={receiptSearch} onChange={(event) => setReceiptSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void loadReceipts(); }} placeholder="Sale number, customer, phone or payment reference" className="min-w-0 flex-1 rounded-lg border px-3 py-2" /><button type="button" onClick={() => void loadReceipts()} className="rounded-lg bg-brand-600 px-4 py-2 text-white">Search</button></div>
                         {receiptError && <div className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{receiptError}</div>}
                         <div className="mt-4 space-y-3">
                             {receiptLoading ? <p className="text-sm text-slate-500">Loading receipts…</p> : recentReceipts.map((sale) => (
                                 <div key={sale.id} className="flex items-start justify-between gap-4 rounded-xl border p-4">
                                     <div><div className="font-semibold">{receiptSearch && sale.sale_number.toLowerCase().includes(receiptSearch.toLowerCase()) ? <mark>{sale.sale_number}</mark> : sale.sale_number}</div><div className="mt-1 text-xs text-slate-500">{new Date(sale.created_at).toLocaleString("en-KE")}</div><div className="mt-1 text-sm text-slate-600">{sale.customer_name || "Walk-in Customer"}</div><div className="mt-1 text-xs font-semibold text-amber-700">{sale.receipt_status}</div>{sale.returned_item_count > 0 && <div className="text-xs text-slate-500">Returned items: {sale.returned_item_count}</div>}{Number(sale.outstanding_balance) > 0 && <div className="text-xs text-red-600">Outstanding: {formatMoney(sale.outstanding_balance)}</div>}</div>
-                                    <div className="text-right"><div className="font-bold">{formatMoney(sale.total)}</div>{sale.receipt_print_count > 0 && <div className="mt-1 text-xs text-amber-700">Printed {sale.receipt_print_count} time{sale.receipt_print_count === 1 ? "" : "s"}</div>}<button type="button" onClick={() => void handleReceiptPrint(sale)} className="mt-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">{sale.receipt_print_count ? "Reprint" : "Print"}</button>{currentUser && ["owner", "manager"].includes(currentUser.role) && <button type="button" onClick={() => void posSalesApi.receiptPrintHistory(sale.id).then((logs) => { setReceiptHistory(logs); setReceiptHistorySale(sale); }).catch(() => setReceiptError("Unable to load print history."))} className="ml-2 mt-2 rounded-lg border px-3 py-2 text-xs">History</button>}</div>
+                                    <div className="text-right"><div className="font-bold">{formatMoney(sale.total)}</div>{sale.receipt_print_count > 0 && <div className="mt-1 text-xs text-amber-700">Printed {sale.receipt_print_count} time{sale.receipt_print_count === 1 ? "" : "s"}</div>}<button type="button" onClick={() => void handleReceiptPrint(sale)} className="mt-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white">{sale.receipt_print_count ? "Reprint" : "Print"}</button>{currentUser && ["owner", "manager"].includes(currentUser.role) && <button type="button" onClick={() => void posSalesApi.receiptPrintHistory(sale.id).then((logs) => { setReceiptHistory(logs); setReceiptHistorySale(sale); }).catch(() => setReceiptError("Unable to load print history."))} className="ml-2 mt-2 rounded-lg border px-3 py-2 text-xs">History</button>}</div>
                                 </div>
                             ))}
                             {!receiptLoading && !recentReceipts.length && <p className="text-sm text-slate-500">No receipts found.</p>}
@@ -3693,7 +3691,7 @@ export default function POS() {
                                     setCompletedSale(null);
                                     focusScanner();
                                 }}
-                                className="rounded-lg bg-slate-900 px-4 py-3 font-medium text-white hover:bg-slate-800"
+                                className="rounded-lg bg-brand-600 px-4 py-3 font-medium text-white hover:bg-brand-700"
                             >
                                 New Sale
                             </button>

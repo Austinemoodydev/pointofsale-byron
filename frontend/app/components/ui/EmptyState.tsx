@@ -1,15 +1,15 @@
-import type { LucideIcon } from "lucide-react";
+import { PackageOpen, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 type EmptyStateProps = {
-    icon: LucideIcon;
+    icon?: LucideIcon;
     title: string;
     hint: string;
     action?: ReactNode;
 };
 
 export function EmptyState({
-    icon: Icon,
+    icon: Icon = PackageOpen,
     title,
     hint,
     action,

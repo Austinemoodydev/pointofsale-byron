@@ -1,3 +1,4 @@
+import { Field as UIField } from "../components/ui/Field";
 import {
     useEffect,
     useState,
@@ -407,7 +408,7 @@ export default function EditProduct() {
                             </div>
 
                             <label
-                                className={`inline-flex cursor-pointer items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 ${
+                                className={`inline-flex cursor-pointer items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 ${
                                     isUploadingImage
                                         ? "pointer-events-none opacity-50"
                                         : ""
@@ -712,7 +713,7 @@ export default function EditProduct() {
                         <button
                             disabled={isSaving}
                             type="submit"
-                            className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                            className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                         >
                             {isSaving
                                 ? "Saving..."
@@ -725,41 +726,7 @@ export default function EditProduct() {
     );
 }
 
-function Field({
-    label,
-    value,
-    onChange,
-    type = "text",
-}: {
-    label: string;
-    value: string;
-    onChange: (value: string) => void;
-    type?: string;
-}) {
-    return (
-        <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                {label}
-            </label>
-
-            <input
-                type={type}
-                step={
-                    type === "number"
-                        ? "0.01"
-                        : undefined
-                }
-                value={value}
-                onChange={(event) =>
-                    onChange(
-                        event.target.value,
-                    )
-                }
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900"
-            />
-        </div>
-    );
-}
+function Field({ label, value, onChange, type = "text" }: { label: string; value: string; onChange: (value: string) => void; type?: string }) { const id = `product-edit-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; return <UIField id={id} label={label}><input type={type} step={type === "number" ? "0.01" : undefined} value={value} onChange={(event) => onChange(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900" /></UIField>; }
 
 function SelectField({
     label,

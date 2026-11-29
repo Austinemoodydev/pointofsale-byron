@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import AppLayout from "../components/layout/AppLayout";
+import { money } from "../lib/format";
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
 import { useAuth } from "../context/AuthContext";
@@ -830,11 +831,7 @@ export default function Sales() {
     }
   }
 
-  const formatMoney = (value: string | number) =>
-    new Intl.NumberFormat("en-KE", {
-      style: "currency",
-      currency: "KES",
-    }).format(Number(value));
+  const formatMoney = money;
   const formatDate = (value: string) => new Date(value).toLocaleString("en-KE");
   const monthlyCommission = salespersonPerformance.reduce(
     (sum, row) => sum + Number(row.total_commission || 0),
@@ -870,7 +867,7 @@ export default function Sales() {
           <button
             type="button"
             onClick={() => setShowClosingModal(true)}
-            className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+            className="rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
           >
             Close Shift
           </button>
@@ -884,14 +881,14 @@ export default function Sales() {
           <button
             type="button"
             onClick={() => setShowReturns(false)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${!showReturns ? "bg-slate-900 text-white" : "border border-slate-300 text-slate-700"}`}
+            className={`rounded-lg px-4 py-2 text-sm font-medium ${!showReturns ? "bg-brand-600 text-white" : "border border-slate-300 text-slate-700"}`}
           >
             Sales
           </button>
           <button
             type="button"
             onClick={() => setShowReturns(true)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${showReturns ? "bg-slate-900 text-white" : "border border-slate-300 text-slate-700"}`}
+            className={`rounded-lg px-4 py-2 text-sm font-medium ${showReturns ? "bg-brand-600 text-white" : "border border-slate-300 text-slate-700"}`}
           >
             Returns &amp; Exchanges
           </button>
@@ -925,7 +922,7 @@ export default function Sales() {
                   <button
                     type="button"
                     onClick={() => void loadBranchClosing()}
-                    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+                    className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white"
                   >
                     Load Report
                   </button>
@@ -1164,7 +1161,7 @@ export default function Sales() {
                 <button
                   type="button"
                   onClick={() => void loadClosingDashboard()}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+                  className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white"
                 >
                   Apply
                 </button>
@@ -1385,7 +1382,7 @@ export default function Sales() {
                 <button
                   type="button"
                   onClick={() => void loadCommissionPerformance()}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+                  className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white"
                 >
                   Apply
                 </button>
@@ -1795,7 +1792,7 @@ export default function Sales() {
                               <button
                                 disabled={isReturnActionRunning}
                                 onClick={() => void handleCompleteReturn(item)}
-                                className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white disabled:opacity-50"
+                                className="rounded-lg bg-brand-600 px-3 py-2 text-xs text-white disabled:opacity-50"
                               >
                                 Complete
                               </button>
@@ -1986,7 +1983,7 @@ export default function Sales() {
               </button>
               <button
                 disabled={isClosingShift}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {isClosingShift ? "Closing..." : "Close Shift"}
               </button>
@@ -2161,7 +2158,7 @@ export default function Sales() {
                 type="button"
                 disabled={isReturnActionRunning}
                 onClick={() => void submitSaleReturn()}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {isReturnActionRunning ? "Creating..." : "Create Return"}
               </button>
@@ -2264,7 +2261,7 @@ export default function Sales() {
               </button>
               <button
                 disabled={isSettling}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {isSettling ? "Saving..." : "Record Payment"}
               </button>
@@ -2353,7 +2350,7 @@ export default function Sales() {
               </button>
               <button
                 disabled={isReturnActionRunning}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               >
                 Record Refund
               </button>
@@ -2518,7 +2515,7 @@ export default function Sales() {
               </button>
               <button
                 disabled={isReturnActionRunning}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               >
                 Create Exchange
               </button>

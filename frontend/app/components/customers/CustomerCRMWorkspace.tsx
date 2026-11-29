@@ -1,3 +1,5 @@
+import { StatusBadge as UIStatusBadge } from "../ui/StatusBadge";
+import { EmptyState as UIEmptyState } from "../ui/EmptyState";
 import {
     useEffect,
     useMemo,
@@ -21,6 +23,7 @@ import {
 
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../ui/Toast";
+import { money } from "../../lib/format";
 
 type Tab =
     | "overview"
@@ -51,16 +54,6 @@ const emptyQuoteLine = (): QuoteLine => ({
     discount_amount: "0",
     tax_amount: "0",
 });
-
-function money(value: string | number) {
-    return new Intl.NumberFormat(
-        "en-KE",
-        {
-            style: "currency",
-            currency: "KES",
-        },
-    ).format(Number(value || 0));
-}
 
 function dateTime(value: string | null | undefined) {
     if (!value) return "—";
@@ -104,62 +97,9 @@ function errorMessage(error: any, fallback: string) {
     return fallback;
 }
 
-function Badge({
-    children,
-    tone = "slate",
-}: {
-    children: React.ReactNode;
-    tone?:
-        | "slate"
-        | "blue"
-        | "green"
-        | "amber"
-        | "red"
-        | "violet";
-}) {
-    const classes = {
-        slate:
-            "bg-slate-100 text-slate-700",
-        blue:
-            "bg-blue-50 text-blue-700",
-        green:
-            "bg-emerald-50 text-emerald-700",
-        amber:
-            "bg-amber-50 text-amber-700",
-        red:
-            "bg-red-50 text-red-700",
-        violet:
-            "bg-violet-50 text-violet-700",
-    };
+function Badge({ children, tone = "slate" }: { children: React.ReactNode; tone?: "slate" | "blue" | "green" | "amber" | "red" | "violet" }) { const map = { slate: "neutral", blue: "neutral", green: "success", amber: "warning", red: "danger", violet: "neutral" } as const; return <UIStatusBadge tone={map[tone]}>{children}</UIStatusBadge>; }
 
-    return (
-        <span
-            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${classes[tone]}`}
-        >
-            {children}
-        </span>
-    );
-}
-
-function EmptyState({
-    title,
-    description,
-}: {
-    title: string;
-    description: string;
-}) {
-    return (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center">
-            <p className="font-semibold text-slate-800">
-                {title}
-            </p>
-
-            <p className="mt-1 text-sm text-slate-500">
-                {description}
-            </p>
-        </div>
-    );
-}
+function EmptyState({ title, description }: { title: string; description: string }) { return <UIEmptyState title={title} hint={description} />; }
 
 export default function CustomerCRMWorkspace({
     customer,
@@ -1230,7 +1170,7 @@ export default function CustomerCRMWorkspace({
                                     onClick={() =>
                                         void createActivity()
                                     }
-                                    className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                                    className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                                 >
                                     {savingActivity
                                         ? "Saving..."
@@ -1450,7 +1390,7 @@ export default function CustomerCRMWorkspace({
                                     onClick={() =>
                                         void adjustLoyalty()
                                     }
-                                    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                                    className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                                 >
                                     {savingLoyalty
                                         ? "Saving..."
@@ -1616,7 +1556,7 @@ export default function CustomerCRMWorkspace({
                                     onClick={() =>
                                         void createSegment()
                                     }
-                                    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                                    className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                                 >
                                     {savingSegment
                                         ? "Creating..."

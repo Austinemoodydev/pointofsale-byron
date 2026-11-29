@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Eye, EyeOff } from "lucide-react";
+import { PasswordVisibilityToggle } from "../components/ui/PasswordVisibilityToggle";
 import type { Route } from "./+types/login";
 
 import { Button } from "../components/ui/Button";
@@ -179,15 +179,7 @@ export default function Login() {
                                     className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 pr-12 text-sm text-slate-900 caret-slate-900 shadow-sm placeholder:text-slate-500 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10 disabled:bg-slate-100 disabled:text-slate-500"
                                 />
 
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPassword((current) => !current)}
-                                    disabled={isLoading}
-                                    aria-label={showPassword ? "Hide password" : "Show password"}
-                                    className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center justify-center text-slate-500 hover:text-slate-700"
-                                >
-                                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                                </button>
+                                <PasswordVisibilityToggle visible={showPassword} onToggle={() => setShowPassword((current) => !current)} disabled={isLoading} />
                             </div>
                         </div>
 

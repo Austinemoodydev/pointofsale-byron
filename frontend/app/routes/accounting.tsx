@@ -32,10 +32,7 @@ type Tab =
     | "profit"
     | "balance"
     | "operations";
-const money = (value: string | number | null | undefined) =>
-    new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES" }).format(
-        Number(value || 0),
-    );
+import { money } from "../lib/format";
 
 export default function Accounting() {
     const confirm = useConfirm();
@@ -215,7 +212,7 @@ export default function Accounting() {
                         <button
                             type="button"
                             onClick={() => void refresh()}
-                            className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
+                            className="rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
                         >
                             Apply Filter
                         </button>
@@ -301,7 +298,7 @@ export default function Accounting() {
                                             <button
                                                 type="button"
                                                 onClick={() => void postJournal(journal.id)}
-                                                className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                                                className="rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white"
                                             >
                                                 Post
                                             </button>
@@ -353,7 +350,7 @@ export default function Accounting() {
                             <button
                                 type="button"
                                 onClick={() => void loadLedger()}
-                                className="mt-4 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
+                                className="mt-4 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
                             >
                                 Load Ledger
                             </button>
@@ -412,7 +409,7 @@ export default function Accounting() {
 function AccountingOperations({years,periods,policy,form,setForm,refresh,setError,setPolicy}:{years:FinancialYear[];periods:AccountingPeriod[];policy:AccountingPolicy|null;form:{name:string;start_date:string;end_date:string};setForm:(v:{name:string;start_date:string;end_date:string})=>void;refresh:()=>Promise<void>;setError:(v:string)=>void;setPolicy:(v:AccountingPolicy)=>void}) {
     async function createYear(){try{await accountingApi.createResource("financial-years",form);setForm({name:"",start_date:"",end_date:""});await refresh();}catch(e:any){setError(e?.response?.data?.detail||"Unable to create financial year.")}}
     async function periodAction(id:number,action:"lock"|"close"|"reopen"){try{await accountingApi.periodAction(id,action);await refresh();}catch(e:any){setError(e?.response?.data?.detail||"Unable to update period.")}}
-    return <div className="space-y-6"><Panel title="Financial years and month-end"><div className="grid gap-3 md:grid-cols-4"><input placeholder="2026 Financial Year" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className="rounded-lg border px-3 py-2"/><input type="date" value={form.start_date} onChange={e=>setForm({...form,start_date:e.target.value})} className="rounded-lg border px-3 py-2"/><input type="date" value={form.end_date} onChange={e=>setForm({...form,end_date:e.target.value})} className="rounded-lg border px-3 py-2"/><button onClick={()=>void createYear()} className="rounded-lg bg-slate-900 px-4 py-2 text-white">Create year</button></div><div className="mt-4 space-y-2">{years.map(y=><div key={y.id} className="flex flex-wrap items-center justify-between rounded-lg border p-3"><span><b>{y.name}</b> · {y.start_date} – {y.end_date} · {y.status}</span><div className="flex gap-2">{y.status==="open"&&<><button onClick={()=>void accountingApi.yearAction(y.id,"generate_periods").then(refresh)} className="rounded border px-3 py-1 text-sm">Generate months</button><button onClick={()=>void accountingApi.yearAction(y.id,"close").then(refresh).catch((e:any)=>setError(e?.response?.data?.detail||"Unable to close year."))} className="rounded bg-amber-700 px-3 py-1 text-sm text-white">Year-end close</button></>}</div></div>)}</div></Panel><Panel title="Accounting periods"><Table headers={["Period","Dates","Status","Controls"]}>{periods.map(p=><tr key={p.id}><Cell value={p.name} strong/><Cell value={`${p.start_date} – ${p.end_date}`}/><Cell value={p.status}/><td className="px-5 py-3"><div className="flex gap-2">{p.status==="open"&&<><button onClick={()=>void periodAction(p.id,"lock")} className="rounded border px-2 py-1 text-xs">Lock</button><button onClick={()=>void periodAction(p.id,"close")} className="rounded bg-slate-900 px-2 py-1 text-xs text-white">Close month</button></>}{p.status!=="open"&&<button onClick={()=>void periodAction(p.id,"reopen")} className="rounded border px-2 py-1 text-xs">Owner reopen</button>}</div></td></tr>)}</Table></Panel>{policy&&<Panel title="Accounting policies"><div className="grid gap-4 md:grid-cols-3"><label className="text-sm">Inventory valuation<select value={policy.method} onChange={e=>setPolicy({...policy,method:e.target.value as AccountingPolicy["method"]})} className="mt-1 w-full rounded-lg border px-3 py-2"><option value="weighted_average">Weighted average</option><option value="fifo">FIFO</option></select></label><label className="text-sm">Loyalty accounting<select value={policy.loyalty_treatment} onChange={e=>setPolicy({...policy,loyalty_treatment:e.target.value as AccountingPolicy["loyalty_treatment"]})} className="mt-1 w-full rounded-lg border px-3 py-2"><option value="contra_revenue">Contra revenue</option><option value="deferred_revenue">Deferred revenue</option></select></label><button onClick={()=>void accountingApi.savePolicy(policy).then(setPolicy)} className="self-end rounded-lg bg-blue-700 px-4 py-2 text-white">Save policies</button></div><p className="mt-4 text-sm text-slate-500">Bank accounts, statement imports, budgets, fixed assets, expenses, supplier bills, customer invoices, notes, petty cash and cost centres are available through the accounting operations API and share the locked-period ledger controls.</p></Panel>}</div>
+    return <div className="space-y-6"><Panel title="Financial years and month-end"><div className="grid gap-3 md:grid-cols-4"><input placeholder="2026 Financial Year" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className="rounded-lg border px-3 py-2"/><input type="date" value={form.start_date} onChange={e=>setForm({...form,start_date:e.target.value})} className="rounded-lg border px-3 py-2"/><input type="date" value={form.end_date} onChange={e=>setForm({...form,end_date:e.target.value})} className="rounded-lg border px-3 py-2"/><button onClick={()=>void createYear()} className="rounded-lg bg-brand-600 px-4 py-2 text-white">Create year</button></div><div className="mt-4 space-y-2">{years.map(y=><div key={y.id} className="flex flex-wrap items-center justify-between rounded-lg border p-3"><span><b>{y.name}</b> · {y.start_date} – {y.end_date} · {y.status}</span><div className="flex gap-2">{y.status==="open"&&<><button onClick={()=>void accountingApi.yearAction(y.id,"generate_periods").then(refresh)} className="rounded border px-3 py-1 text-sm">Generate months</button><button onClick={()=>void accountingApi.yearAction(y.id,"close").then(refresh).catch((e:any)=>setError(e?.response?.data?.detail||"Unable to close year."))} className="rounded bg-amber-700 px-3 py-1 text-sm text-white">Year-end close</button></>}</div></div>)}</div></Panel><Panel title="Accounting periods"><Table headers={["Period","Dates","Status","Controls"]}>{periods.map(p=><tr key={p.id}><Cell value={p.name} strong/><Cell value={`${p.start_date} – ${p.end_date}`}/><Cell value={p.status}/><td className="px-5 py-3"><div className="flex gap-2">{p.status==="open"&&<><button onClick={()=>void periodAction(p.id,"lock")} className="rounded border px-2 py-1 text-xs">Lock</button><button onClick={()=>void periodAction(p.id,"close")} className="rounded bg-brand-600 px-2 py-1 text-xs text-white">Close month</button></>}{p.status!=="open"&&<button onClick={()=>void periodAction(p.id,"reopen")} className="rounded border px-2 py-1 text-xs">Owner reopen</button>}</div></td></tr>)}</Table></Panel>{policy&&<Panel title="Accounting policies"><div className="grid gap-4 md:grid-cols-3"><label className="text-sm">Inventory valuation<select value={policy.method} onChange={e=>setPolicy({...policy,method:e.target.value as AccountingPolicy["method"]})} className="mt-1 w-full rounded-lg border px-3 py-2"><option value="weighted_average">Weighted average</option><option value="fifo">FIFO</option></select></label><label className="text-sm">Loyalty accounting<select value={policy.loyalty_treatment} onChange={e=>setPolicy({...policy,loyalty_treatment:e.target.value as AccountingPolicy["loyalty_treatment"]})} className="mt-1 w-full rounded-lg border px-3 py-2"><option value="contra_revenue">Contra revenue</option><option value="deferred_revenue">Deferred revenue</option></select></label><button onClick={()=>void accountingApi.savePolicy(policy).then(setPolicy)} className="self-end rounded-lg bg-blue-700 px-4 py-2 text-white">Save policies</button></div><p className="mt-4 text-sm text-slate-500">Bank accounts, statement imports, budgets, fixed assets, expenses, supplier bills, customer invoices, notes, petty cash and cost centres are available through the accounting operations API and share the locked-period ledger controls.</p></Panel>}</div>
 }
 
 function Panel({
@@ -534,7 +531,7 @@ function TrialView({ data }: { data: TrialBalance | null }) {
                 ))}
                 {data && (
                     <tr className="bg-slate-50">
-                        {["TOTAL", ...Object.values(data.totals).map(money)].map(
+                        {["TOTAL", ...Object.values(data.totals).map((value) => money(value))].map(
                             (value, index) => (
                                 <Cell key={index} value={value} right={index > 0} strong />
                             ),

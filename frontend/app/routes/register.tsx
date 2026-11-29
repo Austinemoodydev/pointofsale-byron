@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { authApi } from "../lib/api";
 import { LegalLinks } from "../components/legal/LegalPage";
 import { useAuth } from "../context/AuthContext";
+import { Field as UIField } from "../components/ui/Field";
+import { PasswordVisibilityToggle } from "../components/ui/PasswordVisibilityToggle";
 
 export default function Register() {
     const navigate = useNavigate();
@@ -26,6 +28,18 @@ export default function Register() {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState("");
     const [acceptTerms, setAcceptTerms] = useState(false);
+    const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+    const formRef = useRef<HTMLFormElement>(null);
+
+    function validateField(name: string) {
+        const value = form[name as keyof typeof form];
+        let message = "";
+        if (["first_name", "phone", "business_name"].includes(name) && !value.trim()) message = "This field is required.";
+        else if (name === "password" && value.length < 8) message = "Use at least 8 characters.";
+        else if (name === "confirm_password" && value !== form.password) message = "Passwords do not match.";
+        setFieldErrors((current) => ({ ...current, [name]: message }));
+        return message;
+    }
 
     function updateField(
         event: React.ChangeEvent<HTMLInputElement>,
@@ -43,24 +57,10 @@ export default function Register() {
     ) {
         event.preventDefault();
         setError("");
-
-        if (
-            !form.first_name.trim() ||
-            !form.phone.trim() ||
-            !form.password ||
-            !form.business_name.trim()
-        ) {
-            setError("Please complete all required fields.");
-            return;
-        }
-
-        if (form.password.length < 8) {
-            setError("Password must contain at least 8 characters.");
-            return;
-        }
-
-        if (form.password !== form.confirm_password) {
-            setError("Passwords do not match.");
+        const invalid = ["first_name", "phone", "password", "confirm_password", "business_name"].find((name) => validateField(name));
+        if (invalid) {
+            setError("Review the highlighted fields before continuing.");
+            formRef.current?.querySelector<HTMLElement>(`#${invalid}`)?.focus();
             return;
         }
 
@@ -131,7 +131,7 @@ export default function Register() {
                     {/* Header */}
 
                     <div className="mb-8 text-center">
-                        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-slate-900 text-xl font-bold text-white">
+                        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-brand-600 text-xl font-bold text-white">
                             D
                         </div>
 
@@ -153,7 +153,7 @@ export default function Register() {
                         </div>
                     )}
 
-                    <form onSubmit={handleSubmit} className="space-y-8">
+                    <form ref={formRef} onSubmit={handleSubmit} className="space-y-8">
                         {/* Owner Information */}
 
                         <section>
@@ -171,6 +171,7 @@ export default function Register() {
                                 <Field
                                     label="First name"
                                     name="first_name"
+                                    error={fieldErrors.first_name} onBlur={() => validateField("first_name")}
                                     value={form.first_name}
                                     onChange={updateField}
                                     required
@@ -179,6 +180,7 @@ export default function Register() {
                                 <Field
                                     label="Last name"
                                     name="last_name"
+                                    error={fieldErrors.last_name} onBlur={() => validateField("last_name")}
                                     value={form.last_name}
                                     onChange={updateField}
                                 />
@@ -186,6 +188,7 @@ export default function Register() {
                                 <Field
                                     label="Phone number"
                                     name="phone"
+                                    error={fieldErrors.phone} onBlur={() => validateField("phone")}
                                     type="tel"
                                     value={form.phone}
                                     onChange={updateField}
@@ -193,14 +196,7 @@ export default function Register() {
                                     required
                                 />
 
-                                <div>
-                                    <label
-                                        htmlFor="password"
-                                        className="mb-2 block text-sm font-medium text-slate-700"
-                                    >
-                                        Password
-                                    </label>
-
+                                <UIField id="password" label="Password" required error={fieldErrors.password} hint="Use at least 8 characters.">
                                     <div className="relative">
                                         <input
                                             id="password"
@@ -210,30 +206,15 @@ export default function Register() {
                                             onChange={updateField}
                                             placeholder="Minimum 8 characters"
                                             disabled={isLoading}
+                                            onBlur={() => validateField("password")}
                                             required
-                                            className="w-full rounded-lg border border-slate-300 px-4 py-3 pr-16 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+                                            className="w-full rounded-lg border border-slate-300 px-4 py-3 pr-14 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10"
                                         />
-
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setShowPassword((current) => !current)
-                                            }
-                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-900"
-                                        >
-                                            {showPassword ? "Hide" : "Show"}
-                                        </button>
+                                        <PasswordVisibilityToggle visible={showPassword} onToggle={() => setShowPassword((current) => !current)} disabled={isLoading} />
                                     </div>
-                                </div>
+                                </UIField>
 
-                                <div>
-                                    <label
-                                        htmlFor="confirm_password"
-                                        className="mb-2 block text-sm font-medium text-slate-700"
-                                    >
-                                        Confirm password
-                                    </label>
-
+                                <UIField id="confirm_password" label="Confirm password" required error={fieldErrors.confirm_password}>
                                     <div className="relative">
                                         <input
                                             id="confirm_password"
@@ -242,23 +223,13 @@ export default function Register() {
                                             value={form.confirm_password}
                                             onChange={updateField}
                                             autoComplete="new-password"
+                                            onBlur={() => validateField("confirm_password")}
                                             required
-                                            className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 pr-20 text-sm text-slate-900 caret-slate-900 placeholder:text-slate-500 outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+                                            className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 pr-14 text-sm text-slate-900 caret-slate-900 placeholder:text-slate-500 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10"
                                         />
-
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setShowConfirmPassword(
-                                                    (current) => !current
-                                                )
-                                            }
-                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-900"
-                                        >
-                                            {showConfirmPassword ? "Hide" : "Show"}
-                                        </button>
+                                        <PasswordVisibilityToggle visible={showConfirmPassword} onToggle={() => setShowConfirmPassword((current) => !current)} disabled={isLoading} />
                                     </div>
-                                </div>
+                                </UIField>
                             </div>
                         </section>
 
@@ -280,7 +251,8 @@ export default function Register() {
                                     <Field
                                         label="Business name"
                                         name="business_name"
-                                        value={form.business_name}
+                                        error={fieldErrors.business_name} onBlur={() => validateField("business_name")}
+                                    value={form.business_name}
                                         onChange={updateField}
                                         placeholder="e.g. Austin General Store"
                                         required
@@ -290,6 +262,7 @@ export default function Register() {
                                 <Field
                                     label="Town"
                                     name="town"
+                                    error={fieldErrors.town} onBlur={() => validateField("town")}
                                     value={form.town}
                                     onChange={updateField}
                                     placeholder="e.g. Migori"
@@ -298,6 +271,7 @@ export default function Register() {
                                 <Field
                                     label="County"
                                     name="county"
+                                    error={fieldErrors.county} onBlur={() => validateField("county")}
                                     value={form.county}
                                     onChange={updateField}
                                     placeholder="e.g. Migori County"
@@ -324,7 +298,7 @@ export default function Register() {
                         <button
                             type="submit"
                             disabled={isLoading}
-                            className="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="w-full rounded-lg bg-brand-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             {isLoading
                                 ? "Creating account..."
@@ -357,6 +331,8 @@ interface FieldProps {
     value: string;
     placeholder?: string;
     required?: boolean;
+    error?: string;
+    onBlur?: () => void;
     onChange: (
         event: React.ChangeEvent<HTMLInputElement>,
     ) => void;
@@ -369,27 +345,9 @@ function Field({
     value,
     placeholder,
     required = false,
+    error,
+    onBlur,
     onChange,
 }: FieldProps) {
-    return (
-        <div>
-            <label
-                htmlFor={name}
-                className="mb-2 block text-sm font-medium text-slate-700"
-            >
-                {label}
-            </label>
-
-            <input
-                id={name}
-                name={name}
-                type={type}
-                value={value}
-                placeholder={placeholder}
-                onChange={onChange}
-                required={required}
-                className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 caret-slate-900 placeholder:text-slate-500 outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 disabled:bg-slate-100 disabled:text-slate-500"
-            />
-        </div>
-    );
+    return <UIField id={name} label={label} required={required} error={error}><input id={name} name={name} type={type} value={value} placeholder={placeholder} onChange={onChange} onBlur={onBlur} required={required} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 caret-slate-900 placeholder:text-slate-500 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10 disabled:bg-slate-100 disabled:text-slate-500" /></UIField>;
 }

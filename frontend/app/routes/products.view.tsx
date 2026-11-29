@@ -342,7 +342,7 @@ export default function ProductView() {
                                         `/products/${product.id}/edit`,
                                     )
                                 }
-                                className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+                                className="rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
                             >
                                 Edit Product
                             </button>
@@ -423,7 +423,7 @@ export default function ProductView() {
                                 </div>
 
                                 <label
-                                    className={`inline-flex cursor-pointer items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 ${
+                                    className={`inline-flex cursor-pointer items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 ${
                                         isUploadingImage
                                             ? "pointer-events-none opacity-50"
                                             : ""
@@ -686,7 +686,7 @@ export default function ProductView() {
                                             <button
                                                 type="submit"
                                                 disabled={isSavingVariant}
-                                                className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                                                className="rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                                             >
                                                 {isSavingVariant
                                                     ? "Saving..."

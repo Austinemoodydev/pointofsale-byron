@@ -33,7 +33,7 @@ export default function Money() {
 
                     {canReviewPayments && (
                         <Link to="/payment-approvals" className={cardClass}>
-                            <CheckCheck className="text-indigo-700" size={24} aria-hidden="true" />
+                            <CheckCheck className="text-brand-700" size={24} aria-hidden="true" />
                             <h2 className="mt-4 font-semibold text-slate-900">Payment Approvals</h2>
                             <p className="mt-1 text-sm text-slate-500">Review payment actions that require manager authority.</p>
                         </Link>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { money } from "../lib/format";
 import { useNavigate } from "react-router";
 import AppLayout from "../components/layout/AppLayout";
 import {
@@ -80,21 +81,7 @@ export default function Products() {
     ]);
 
     function formatMoney(value: string | null) {
-        if (!value) {
-            return "KSh 0.00";
-        }
-
-        const amount = Number(value);
-
-        if (Number.isNaN(amount)) {
-            return `KSh ${value}`;
-        }
-
-        return new Intl.NumberFormat("en-KE", {
-            style: "currency",
-            currency: "KES",
-            minimumFractionDigits: 2,
-        }).format(amount);
+        return money(value);
     }
 
     function isSelected(id: number) {
@@ -247,7 +234,7 @@ export default function Products() {
                         <button
                             type="button"
                             onClick={() => navigate("/products/new")}
-                            className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+                            className="rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
                         >
                             + Add Product
                         </button>
@@ -426,7 +413,8 @@ export default function Products() {
                     {!isLoading &&
                         !error &&
                         products.length > 0 && (
-                            <div className="overflow-x-auto">
+                            <><div className="space-y-3 p-3 md:hidden">{products.map((product) => <article key={product.id} className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex items-start gap-3">{product.images?.[0]?.image_url && <img src={product.images[0].image_url} alt="" className="size-14 rounded-lg object-cover" />}<div className="min-w-0 flex-1"><h3 className="font-semibold text-slate-900">{product.name}</h3><p className="text-sm text-slate-500">{product.sku || "No SKU"} · {product.category_name || "Uncategorized"}</p></div><input type="checkbox" aria-label={`Select ${product.name}`} checked={isSelected(product.id)} onChange={() => toggleSelection(product.id)} className="mt-1 size-4" /></div><div className="mt-3 grid grid-cols-2 gap-3 text-sm"><div><span className="text-slate-500">Cost</span><p className="font-medium">{money(product.cost_price)}</p></div><div><span className="text-slate-500">Selling</span><p className="font-semibold">{money(product.selling_price)}</p></div><div><span className="text-slate-500">Status</span><p>{product.is_active ? "Active" : "Inactive"}</p></div></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => navigate(`/products/${product.id}`)} className="min-h-10 rounded-lg border px-3 text-sm">View</button><button type="button" onClick={() => navigate(`/products/${product.id}/edit`)} className="min-h-10 rounded-lg border px-3 text-sm">Edit</button><button type="button" disabled={isUpdating} onClick={() => void updateSingleStatus(product)} className="min-h-10 rounded-lg px-3 text-sm text-amber-700">{product.is_active ? "Deactivate" : "Activate"}</button></div></article>)}</div>
+                            <div className="hidden overflow-x-auto md:block">
                                 <table className="min-w-full divide-y divide-slate-200">
                                     <thead className="bg-slate-50">
                                         <tr>
@@ -641,7 +629,7 @@ export default function Products() {
                                         )}
                                     </tbody>
                                 </table>
-                            </div>
+                            </div></>
                         )}
 
                     {!isLoading && !error && (
