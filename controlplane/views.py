@@ -1,6 +1,8 @@
 from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
+from datetime import timedelta
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -8,6 +10,22 @@ from accounts.models import User, UserSession
 from businesses.models import Business
 from .models import PlatformAuditLog, TenantAccount
 from .permissions import IsPlatformAdministrator
+
+
+class CreateTenantSerializer(serializers.Serializer):
+    business_name = serializers.CharField(max_length=200)
+    owner_first_name = serializers.CharField(max_length=150)
+    owner_last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=20)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    temporary_password = serializers.CharField(min_length=8, write_only=True)
+    town = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    plan_name = serializers.CharField(max_length=80, required=False, default="Starter")
+
+    def validate_phone(self, value):
+        if User.objects.filter(Q(username=value) | Q(phone=value)).exists():
+            raise serializers.ValidationError("An account with this phone number already exists.")
+        return value
 
 
 def client_ip(request):
@@ -38,6 +56,41 @@ class TenantListAPIView(APIView):
         search = request.query_params.get("search", "").strip()
         if search: qs = qs.filter(Q(name__icontains=search) | Q(trading_name__icontains=search) | Q(phone__icontains=search) | Q(email__icontains=search))
         return Response([tenant_data(item) for item in qs[:200]])
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = CreateTenantSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        from accounts.services import onboard_business
+
+        try:
+            created = onboard_business(
+                business_name=data["business_name"].strip(),
+                owner_first_name=data["owner_first_name"].strip(),
+                owner_last_name=data.get("owner_last_name", "").strip(),
+                phone=data["phone"].strip(),
+                password=data["temporary_password"],
+                branch_name="Main Shop",
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError({"phone": str(exc)}) from exc
+        business = created["business"]
+        business.email = data.get("email", "").strip() or None
+        business.town = data.get("town", "").strip()
+        business.save(update_fields=["email", "town", "updated_at"])
+        owner = created["owner"]
+        owner.email = business.email or ""
+        owner.save(update_fields=["email", "updated_at"])
+        account = TenantAccount.objects.create(
+            business=business,
+            status="trial",
+            plan_name=data.get("plan_name", "Starter").strip() or "Starter",
+            trial_ends_at=timezone.now() + timedelta(days=14),
+        )
+        audit(request, "tenant_created", business=business, target_user=owner,
+              metadata={"plan_name": account.plan_name, "trial_days": 14})
+        return Response({**tenant_data(business), "owner": user_rows([owner])[0]}, status=status.HTTP_201_CREATED)
 
 
 class TenantDetailAPIView(APIView):

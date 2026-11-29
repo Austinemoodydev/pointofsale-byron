@@ -26,10 +26,10 @@ class OnboardingWorkflowTests(TestCase):
         self.assertEqual(created.status_code, 201)
         self.assertEqual(created.data["role"], "cashier")
 
-    def test_cannot_complete_without_product(self):
+    def test_can_finish_onboarding_before_adding_products(self):
         response = self.client.patch("/api/v1/business/settings/", {"business_settings": {"onboarding_step": 9, "onboarding_completed": True}}, format="json")
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("active product", response.data["detail"])
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["business_settings"]["onboarding_completed"])
 
     def test_staff_can_be_edited_reassigned_and_deactivated(self):
         staff = self.tenant["owner"].__class__.objects.create_user(

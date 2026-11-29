@@ -490,6 +490,7 @@ export interface PlatformDashboard { businesses:number; active_businesses:number
 export const platformApi = {
     dashboard: async ():Promise<PlatformDashboard> => (await api.get("/platform/dashboard/")).data,
     tenants: async (search=""):Promise<PlatformTenant[]> => (await api.get("/platform/tenants/",{params:{search}})).data,
+    createTenant: async (input: { business_name: string; owner_first_name: string; owner_last_name: string; phone: string; email: string; town: string; plan_name: string; temporary_password: string }): Promise<PlatformTenant & { owner: PlatformUser }> => (await api.post("/platform/tenants/", input)).data,
     tenant: async (id:number):Promise<PlatformTenant & {users_detail:PlatformUser[]}> => (await api.get(`/platform/tenants/${id}/`)).data,
     updateTenant: async (id:number,input:Partial<Pick<PlatformTenant,"plan_name"|"trial_ends_at"|"subscription_ends_at"|"internal_note">>):Promise<PlatformTenant> => (await api.patch(`/platform/tenants/${id}/`,input)).data,
     tenantAction: async (id:number,action:"activate"|"suspend"|"mark_past_due",reason=""):Promise<PlatformTenant> => (await api.post(`/platform/tenants/${id}/status/`,{action,reason})).data,

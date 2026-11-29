@@ -34,6 +34,26 @@ class PlatformControlPlaneTests(TestCase):
         self.assertEqual(users.status_code, 200)
         self.assertEqual(len(users.data), 1)
 
+    def test_admin_can_create_trial_business_and_owner(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.post("/api/v1/platform/tenants/", {
+            "business_name": "New Client Shop",
+            "owner_first_name": "Byron",
+            "owner_last_name": "Felix",
+            "phone": "0700888123",
+            "email": "byron@example.test",
+            "town": "Migori",
+            "plan_name": "Starter",
+            "temporary_password": "InitialPass123",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["name"], "New Client Shop")
+        self.assertEqual(response.data["status"], "trial")
+        owner = get_user_model().objects.get(phone="0700888123")
+        self.assertEqual(owner.business_id, response.data["id"])
+        self.assertTrue(owner.check_password("InitialPass123"))
+        self.assertTrue(PlatformAuditLog.objects.filter(action="tenant_created", business_id=response.data["id"]).exists())
+
     def test_suspend_revokes_sessions_and_is_audited(self):
         UserSession.objects.create(user=self.tenant["owner"], session_id="tenant-session")
         self.client.force_authenticate(self.admin)

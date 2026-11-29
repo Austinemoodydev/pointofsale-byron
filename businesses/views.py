@@ -86,20 +86,17 @@ class BusinessConfigurationAPIView(APIView):
 
         if requested_settings.get("onboarding_completed") is True:
             from inventory.models import Warehouse
-            from products.models import Product
             from sales.models import PaymentMethod
 
             missing = []
             business_id = request.user.business_id
             if not Warehouse.objects.filter(business_id=business_id, is_active=True).exists():
                 missing.append("an active warehouse")
-            if not Product.objects.filter(business_id=business_id, is_active=True).exists():
-                missing.append("an active product")
             if PaymentMethod.objects.filter(business_id=business_id, is_active=True).count() < 6:
                 missing.append("the six default payment methods")
             if missing:
                 return Response(
-                    {"detail": "Complete onboarding first: " + ", ".join(missing) + "."},
+                    {"detail": "Complete required setup first: " + ", ".join(missing) + "."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 

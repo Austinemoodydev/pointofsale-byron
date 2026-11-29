@@ -239,6 +239,7 @@ export default function Onboarding() {
                 ready:
                     (readiness?.products ??
                         0) >= 1,
+                optional: true,
                 detail: `${
                     readiness?.products ??
                     0
@@ -286,7 +287,6 @@ export default function Onboarding() {
 
     const requiredReady =
         (readiness?.warehouses ?? 0) >= 1 &&
-        (readiness?.products ?? 0) >= 1 &&
         (readiness?.payment_methods ?? 0) >=
             6;
 
@@ -294,8 +294,7 @@ export default function Onboarding() {
     const readyCount =
         requirements.filter(
             (item) =>
-                item.ready ||
-                item.optional,
+                item.ready,
         ).length;
 
 
@@ -396,7 +395,7 @@ export default function Onboarding() {
 
         if (!requiredReady) {
             setError(
-                "Before finishing setup, add at least one active warehouse, one active product and all six default payment methods.",
+                "Your starter workspace is not ready yet. Please retry loading setup or contact support.",
             );
 
             return;
@@ -689,8 +688,7 @@ export default function Onboarding() {
 
                         <div className="mt-5 border-t pt-4">
                             <p className="px-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                                Required
-                                before finish
+                                Setup status
                             </p>
 
                             <div className="mt-3 space-y-3">
@@ -758,6 +756,13 @@ export default function Onboarding() {
                                 {
                                     success
                                 }
+                            </div>
+                        )}
+
+                        {!config.business_settings.onboarding_completed && requiredReady && (
+                            <div className="mb-6 flex flex-col gap-3 rounded-xl border border-brand-200 bg-brand-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                                <div><p className="font-semibold text-brand-900">Want to get started now?</p><p className="text-sm text-brand-800">Your business, default stock location and payment options are ready. Add products and invite staff later from the dashboard.</p></div>
+                                <button type="button" disabled={saving} onClick={() => void finishOnboarding()} className="min-h-11 shrink-0 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">Finish setup later</button>
                             </div>
                         )}
 
