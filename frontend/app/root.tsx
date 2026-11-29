@@ -1,6 +1,7 @@
 import {
   isRouteErrorResponse,
   Links,
+  Link,
   Meta,
   Outlet,
   Scripts,
@@ -12,6 +13,9 @@ import "./app.css";
 import { PWAStatus } from "./components/pwa/PWAStatus";
 import { AuthProvider } from "./context/AuthContext";
 import { PWAProvider } from "./context/PWAContext";
+import { ConfirmProvider } from "./components/ui/ConfirmDialog";
+import { ToastProvider } from "./components/ui/Toast";
+import { Button } from "./components/ui/Button";
 export const links: Route.LinksFunction = () => [
   { rel: "manifest", href: "/manifest.webmanifest" },
   { rel: "icon", type: "image/png", sizes: "192x192", href: "/icons/dukaos-192.png" },
@@ -54,22 +58,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <PWAProvider>
-      <AuthProvider>
-        <Outlet />
-        <PWAStatus />
-      </AuthProvider>
-    </PWAProvider>
+    <ToastProvider>
+      <ConfirmProvider>
+        <PWAProvider>
+          <AuthProvider>
+            <Outlet />
+            <PWAStatus />
+          </AuthProvider>
+        </PWAProvider>
+      </ConfirmProvider>
+    </ToastProvider>
   );
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  let message = "Oops!";
+  let message = "Something went wrong";
   let details = "An unexpected error occurred.";
   let stack: string | undefined;
 
   if (isRouteErrorResponse(error)) {
-    message = error.status === 404 ? "404" : "Error";
+    message = error.status === 404 ? "Page not found" : "We hit a problem";
     details =
       error.status === 404
         ? "The requested page could not be found."
@@ -80,14 +88,18 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   }
 
   return (
-    <main className="pt-16 p-4 container mx-auto">
-      <h1>{message}</h1>
-      <p>{details}</p>
-      {stack && (
-        <pre className="w-full p-4 overflow-x-auto">
-          <code>{stack}</code>
-        </pre>
-      )}
+    <main className="grid min-h-screen place-items-center bg-slate-50 p-4">
+      <section className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-xl font-bold text-brand-700">D</div>
+        <p className="mt-5 text-sm font-semibold text-brand-700">DukaOS</p>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">{message}</h1>
+        <p className="mt-2 text-sm text-slate-600">{details}</p>
+        <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+          <Button variant="secondary" onClick={() => window.location.reload()}>Try again</Button>
+          <Link to="/" className="inline-flex h-10 items-center justify-center rounded-lg border border-brand-600 bg-brand-600 px-4 text-sm font-medium text-white shadow-sm hover:border-brand-700 hover:bg-brand-700">Back to dashboard</Link>
+        </div>
+        {stack && <pre className="mt-6 max-h-72 w-full overflow-auto rounded-lg bg-slate-950 p-4 text-left text-xs text-slate-100"><code>{stack}</code></pre>}
+      </section>
     </main>
   );
 }

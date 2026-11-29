@@ -10,6 +10,7 @@ import {
 } from "react-router";
 
 import AppLayout from "../components/layout/AppLayout";
+import { useConfirm } from "../components/ui/ConfirmDialog";
 
 import {
     brandApi,
@@ -40,6 +41,7 @@ type FormState = {
 };
 
 export default function EditProduct() {
+    const confirm = useConfirm();
     const navigate = useNavigate();
     const params = useParams();
 
@@ -218,9 +220,7 @@ export default function EditProduct() {
     async function handleDeleteImage(
         imageId: number,
     ) {
-        const confirmed = window.confirm(
-            "Remove this product image?",
-        );
+        const confirmed = await confirm({ title: "Remove this product image?", message: "The image will be removed from this product. This action cannot be undone.", confirmLabel: "Remove image", variant: "danger" });
 
         if (!confirmed) {
             return;
@@ -369,7 +369,7 @@ export default function EditProduct() {
                         />
 
                         <div>
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                                 Primary Image
                             </p>
 

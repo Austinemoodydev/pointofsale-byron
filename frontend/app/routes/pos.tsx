@@ -3,11 +3,15 @@ import {
     useMemo,
     useRef,
     useState,
+    useDeferredValue,
     type FormEvent,
 } from "react";
 import { CircleCheck, Package, ShoppingCart } from "lucide-react";
 
 import AppLayout from "../components/layout/AppLayout";
+import { useConfirm } from "../components/ui/ConfirmDialog";
+import { useToast } from "../components/ui/Toast";
+import { Modal } from "../components/ui/Modal";
 import { useAuth } from "../context/AuthContext";
 import { getLabels } from "../lib/businessPresets";
 import { cacheProducts, clearOfflineCart, getCachedProducts, getOfflineCart, getOfflineSales, queueOfflineSale, saveOfflineCart, updateOfflineSale, type OfflineQueuedSale } from "../lib/offline-db";
@@ -65,6 +69,8 @@ function roundMoney(value: number) {
 }
 
 export default function POS() {
+    const confirm = useConfirm();
+    const toast = useToast();
     const { user: currentUser } = useAuth();
     const isOnline = useOnlineStatus();
     const [serverReachable, setServerReachable] = useState(true);
@@ -127,6 +133,9 @@ export default function POS() {
     const [products, setProducts] = useState<Product[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
     const [productSearch, setProductSearch] = useState("");
+    const deferredProductSearch = useDeferredValue(productSearch);
+    const [shortcutsOpen, setShortcutsOpen] = useState(false);
+    const [announcement, setAnnouncement] = useState("");
     const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
     const [productPage, setProductPage] = useState(1);
     const [productCount, setProductCount] = useState(0);
@@ -264,6 +273,7 @@ export default function POS() {
 
     function showScanFeedback(message: string, type: "success" | "error") {
         setScanMessage(message); setScanMessageType(type);
+        setAnnouncement(message);
         window.setTimeout(() => { setScanMessage(""); setScanMessageType(""); }, 1800);
     }
 
@@ -718,7 +728,7 @@ export default function POS() {
                 setIsLoadingProducts(true);
                 setProductGridError("");
                 const data = await productApi.list({
-                    search: productSearch.trim() || undefined,
+                    search: deferredProductSearch.trim() || undefined,
                     status: "active",
                     category: selectedCategory || undefined,
                     page: productPage,
@@ -730,7 +740,7 @@ export default function POS() {
                 console.error(loadError);
                 if (currentUser?.business_id && currentUser.branch_id) {
                     const cached = await getCachedProducts(currentUser.business_id, currentUser.branch_id) as POSOfflineProduct[];
-                    const term = productSearch.trim().toLowerCase();
+                    const term = deferredProductSearch.trim().toLowerCase();
                     const filtered = cached.filter((product) => (!selectedCategory || product.category_id === selectedCategory) && (!term || product.name.toLowerCase().includes(term) || product.sku?.toLowerCase().includes(term) || product.barcode?.toLowerCase().includes(term)));
                     setProducts(filtered.slice(0, 100).map((product) => ({ ...product, images: [] })) as unknown as Product[]);
                     setProductCount(filtered.length);
@@ -742,11 +752,11 @@ export default function POS() {
         }, 300);
 
         return () => window.clearTimeout(timer);
-    }, [productSearch, selectedCategory, productPage, posOnline, currentUser?.business_id, currentUser?.branch_id]);
+    }, [deferredProductSearch, selectedCategory, productPage, posOnline, currentUser?.business_id, currentUser?.branch_id]);
 
     useEffect(() => {
         setProductPage(1);
-    }, [productSearch, selectedCategory]);
+    }, [deferredProductSearch, selectedCategory]);
 
     useEffect(() => {
         if (!posOnline) { setStockError("Stock: Last known — final availability is checked during sync."); return; }
@@ -1000,12 +1010,12 @@ export default function POS() {
     async function updateCartQuantitySafe(item: CartItem, nextQuantity: number) {
         if (isCheckingOut || checkoutLockRef.current) return;
         if (nextQuantity <= 0) { removeItem(item.key); return; }
-        if (!posOnline) { setCart((current) => current.map((entry) => entry.key === item.key ? { ...entry, quantity: nextQuantity } : entry)); return; }
+        if (!posOnline) { setCart((current) => current.map((entry) => entry.key === item.key ? { ...entry, quantity: nextQuantity } : entry)); setAnnouncement(`${item.product.name} quantity ${nextQuantity}`); return; }
         try {
             const availability = await inventoryApi.availability(item.product.id, item.variant?.id ?? null);
             const available = Number(availability.quantity);
             if (nextQuantity > available) { showScanFeedback(`Only ${available} available for ${item.product.name}.`, "error"); return; }
-            setCart((current) => current.map((entry) => entry.key === item.key ? { ...entry, quantity: nextQuantity } : entry));
+            setCart((current) => current.map((entry) => entry.key === item.key ? { ...entry, quantity: nextQuantity } : entry)); setAnnouncement(`${item.product.name} quantity ${nextQuantity}`);
         } catch (quantityError: any) {
             showScanFeedback(quantityError?.response?.data?.detail || "Unable to verify stock.", "error");
         }
@@ -1072,9 +1082,9 @@ export default function POS() {
         window.setTimeout(() => inputRef.current?.focus(), 0);
     }
 
-    function confirmClearCurrentSale() {
+    async function confirmClearCurrentSale() {
         if (cart.length === 0 || isCheckingOut || checkoutLockRef.current) return;
-        if (!window.confirm("Clear the current sale? All unsaved cart items will be removed.")) return;
+        if (!await confirm({ title: "Clear this sale?", message: "All items and discounts in the current cart will be removed.", confirmLabel: "Clear sale", variant: "danger" })) return;
         clearCart(); setSelectedCartIndex(0); setCheckoutError(""); setScanMessage(""); focusScanner();
     }
 
@@ -1197,7 +1207,7 @@ export default function POS() {
     }
 
     async function cancelHeldSale(sale: Sale) {
-        if (!window.confirm(`Cancel held sale "${sale.hold_label || sale.sale_number}"? This cannot be resumed afterward.`)) return;
+        if (!await confirm({ title: "Cancel held sale?", message: `Held sale "${sale.hold_label || sale.sale_number}" will be canceled and cannot be resumed.`, confirmLabel: "Cancel held sale", variant: "danger" })) return;
         try { await posSalesApi.cancelHeld(sale.id); setHeldSales((current) => current.filter((item) => item.id !== sale.id)); }
         catch (failure: any) { setHoldError(failure?.response?.data?.detail || "Unable to cancel held sale."); }
     }
@@ -1254,6 +1264,12 @@ export default function POS() {
         const received = Number(cashReceived || 0); if (!Number.isFinite(received) || !Number.isFinite(amountDueAfterLoyalty)) return 0; return Math.max(roundMoney(received - amountDueAfterLoyalty), 0);
     }, [cashReceived, amountDueAfterLoyalty]);
     const cashInsufficient = Number(cashReceived || 0) < amountDueAfterLoyalty;
+    useEffect(() => {
+        if (!completedSale) return;
+        setAnnouncement(`Sale ${completedSale.sale_number} completed.`);
+        const focusTimer = window.setTimeout(() => receiptCloseRef.current?.focus(), 0);
+        return () => window.clearTimeout(focusTimer);
+    }, [completedSale]);
     function updateSaleDiscount(type: typeof saleDiscountType, value: number) {
         setDiscountError(""); const safe = Number.isFinite(value) ? Math.max(value, 0) : 0;
         if (type === "percentage" && safe > 100) { setDiscountError("Sale discount cannot exceed 100%."); return; }
@@ -1273,12 +1289,15 @@ export default function POS() {
     }, [discountTotal]);
 
     useEffect(() => {
-        const handleShortcut = (event: KeyboardEvent) => {
+            const handleShortcut = (event: KeyboardEvent) => {
+            if (event.defaultPrevented) return;
             const target = event.target as HTMLElement | null;
             const tag = target?.tagName?.toLowerCase();
             const typing = tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable;
+            if ((!typing || target === inputRef.current) && event.key === "?") { event.preventDefault(); setShortcutsOpen((open) => !open); return; }
             if (event.key === "F1") { event.preventDefault(); focusScanner(true); return; }
             if (event.key === "F2") { event.preventDefault(); window.setTimeout(() => { productSearchRef.current?.focus(); productSearchRef.current?.select(); }, 0); return; }
+            if (event.key === "Escape" && shortcutsOpen) { event.preventDefault(); setShortcutsOpen(false); return; }
             if (event.key === "Escape" && isCheckingOut) { event.preventDefault(); return; }
             if (completedSale && event.key === "Enter" && !typing) { event.preventDefault(); receiptCloseRef.current?.click(); return; }
             if (showCheckout && !typing) {
@@ -1316,7 +1335,7 @@ export default function POS() {
         };
         window.addEventListener("keydown", handleShortcut);
         return () => window.removeEventListener("keydown", handleShortcut);
-    }, [cart, selectedCartIndex, shiftOpen, showCheckout, showHoldSale, showHeldSales, showCustomerSelector, showQuickCustomer, completedSale, posOnline, availablePaymentMethods, isCheckingOut]);
+    }, [cart, selectedCartIndex, shiftOpen, showCheckout, showHoldSale, showHeldSales, showCustomerSelector, showQuickCustomer, completedSale, posOnline, availablePaymentMethods, isCheckingOut, shortcutsOpen]);
 
     useEffect(() => {
         if (shiftOpen && !showCheckout && !showHoldSale && !showHeldSales && !showCustomerSelector && !showQuickCustomer) focusScanner();
@@ -1648,8 +1667,8 @@ export default function POS() {
             setOfflineReviewResolving(true); setOfflineReviewError("");
             const result = await posSalesApi.resolveOfflineReview(selectedOfflineReview.id, action, offlineReviewNote.trim());
             setSelectedOfflineReview(result.review); await updateLocalQueueFromReview(result.review, result.sale); await loadOfflineReviews(offlineReviewStatusFilter);
-            if (result.review.status === "resolved" && result.sale) { await loadCashierShift(); window.alert(`Offline sale ${result.review.sale_number} synchronized successfully.`); }
-            if (result.review.status === "rejected") window.alert("Offline sale rejected. Physical cash must now be resolved manually.");
+            if (result.review.status === "resolved" && result.sale) { await loadCashierShift(); toast.success(`Offline sale ${result.review.sale_number} synchronized successfully.`); }
+            if (result.review.status === "rejected") toast.error("Offline sale rejected. Resolve the physical cash manually.");
         } catch (failure: any) {
             const data = failure?.response?.data; setOfflineReviewError(data?.detail || "Unable to resolve this offline sale.");
             if (data?.review_id) {
@@ -1687,7 +1706,7 @@ export default function POS() {
             await queueOfflineSale(queuedSale);
             setCart([]); setSelectedCustomer(null); setSelectedSalespersonId(null); setLoyaltyPointsToRedeem(0); setCashReceived(""); setShowCheckout(false);
             await refreshOfflineQueue();
-            window.alert(`Offline cash sale ${queuedSale.saleNumber} saved as PENDING SYNC.`);
+            toast.info(`Offline cash sale ${queuedSale.saleNumber} is saved and pending sync.`);
         } catch (failure: any) { setCheckoutError(failure?.message || "Unable to save offline sale."); }
         finally { setIsCheckingOut(false); }
     }
@@ -1758,7 +1777,7 @@ export default function POS() {
         }
         let verifiedExternalPayment = false;
         if (!shiftOpen) {
-            window.alert("Open your cashier shift before making a sale.");
+            toast.error("Open your cashier shift before making a sale.");
             return;
         }
         if (paymentMethod !== "split" && !paymentMethodEnabled(paymentMethod)) {
@@ -2432,7 +2451,7 @@ export default function POS() {
                     )}
                 </div>
             )}
-            <div className="space-y-6">
+            <div className="space-y-6 pb-28 lg:pb-0">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                     <div>
                         <h1 className="text-2xl font-semibold text-slate-900">
@@ -2491,10 +2510,10 @@ export default function POS() {
                     {cashDrawerMovements.length > 0 && <div className="mt-3 grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2 lg:grid-cols-3">{cashDrawerMovements.slice(0, 6).map((item) => <div key={item.id} className="rounded-lg bg-white/80 p-2 text-xs"><div className="flex justify-between gap-2"><span className="font-semibold capitalize">{item.movement_type.replaceAll("_", " ")}</span><span>{formatMoney(item.amount)}</span></div><div className="mt-1 text-slate-600">{item.reason}</div>{item.approval_status === "pending" && <span className="mt-1 inline-block font-medium text-amber-600">Awaiting Manager Approval</span>}{item.approval_status === "rejected" && <span className="mt-1 inline-block font-medium text-red-600">Rejected</span>}</div>)}</div>}
                 </div>
 
-                <div className="grid min-h-0 gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+                <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
                     <div className="space-y-5">
                         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                            <div className="mb-3 flex flex-wrap gap-2 text-xs"><span className="rounded-md bg-slate-100 px-2 py-1"><strong>F1</strong> Scan</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>F2</strong> Search</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>F3</strong> Hold</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>F4</strong> Discount</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>F6</strong> Pay</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>↑↓</strong> Item</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>+</strong> Qty</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>−</strong> Qty</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>Enter</strong> Edit Qty</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>Del</strong> Remove</span><span className="rounded-md bg-slate-100 px-2 py-1"><strong>ESC</strong> Close / Clear</span></div>
+                            <div className="relative mb-3"><button type="button" aria-expanded={shortcutsOpen} aria-haspopup="dialog" onClick={() => setShortcutsOpen((open) => !open)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700">Shortcuts (?)</button>{shortcutsOpen && <div role="dialog" aria-label="POS keyboard shortcuts" className="absolute left-0 top-12 z-30 grid min-w-64 grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700 shadow-xl"><span><b>F1</b> Scan</span><span><b>F2</b> Search</span><span><b>F3</b> Hold</span><span><b>F4</b> Discount</span><span><b>F6</b> Pay</span><span><b>↑↓</b> Item</span><span><b>+</b> Increase qty</span><span><b>−</b> Decrease qty</span><span><b>Enter</b> Edit qty</span><span><b>Del</b> Remove</span><span><b>Esc</b> Close / clear</span></div>}</div>
                             <form onSubmit={handleLookup} className="flex gap-3">
                                 <input
                                     ref={inputRef}
@@ -2514,7 +2533,7 @@ export default function POS() {
                                     {isSearching ? "Searching..." : "Add"}
                                 </button>
                             </form>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400"><span>Scan barcode / SKU and press Enter. USB and Bluetooth HID scanners are supported.</span><span className="font-medium text-slate-500">F1 Scan</span></div>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>Scan barcode / SKU and press Enter. USB and Bluetooth HID scanners are supported.</span><span className="font-medium text-slate-500">F1 Scan</span></div>
                             {scanMessage && <div className={`mt-3 rounded-lg border px-4 py-3 text-sm font-medium ${scanMessageType === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}>{scanMessage}</div>}
                             {error && (
                                 <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -2585,7 +2604,7 @@ export default function POS() {
                                 </div>
                             )}
                             {isLoadingStock && (
-                                <p className="px-5 pb-3 text-xs text-slate-400">
+                                <p className="px-5 pb-3 text-xs text-slate-500">
                                     Updating branch stock...
                                 </p>
                             )}
@@ -2598,7 +2617,7 @@ export default function POS() {
                                 <div className="flex min-h-72 items-center justify-center p-6 text-center">
                                     <div>
                                         <p className="font-medium text-slate-700">No products found</p>
-                                        <p className="mt-1 text-sm text-slate-400">
+                                        <p className="mt-1 text-sm text-slate-500">
                                             Try another search or category.
                                         </p>
                                     </div>
@@ -2636,7 +2655,7 @@ export default function POS() {
                                                     <h3 className="line-clamp-2 text-sm font-semibold text-slate-900">
                                                         {product.name}
                                                     </h3>
-                                                    <p className="mt-1 truncate text-xs text-slate-400">{product.sku}</p>
+                                                    <p className="mt-1 truncate text-xs text-slate-500">{product.sku}</p>
                                                     <div className="mt-2">
                                                                 {!posOnline ? <span className="inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">Stock: Last known</span> : stock.in_stock ? (
                                                             <span
@@ -2661,7 +2680,7 @@ export default function POS() {
                                                         </span>
                                                         <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">{shiftOpen ? "Add" : "Closed"}</span>
                                                     </div>
-                                                    {product.barcode && <div className="mt-1 truncate text-[11px] text-slate-400">{product.barcode}</div>}
+                                                    {product.barcode && <div className="mt-1 truncate text-xs text-slate-500">{product.barcode}</div>}
                                                 </div>
                                             </button>
                                         );
@@ -2728,7 +2747,7 @@ export default function POS() {
                                         {cartItemCount} item{cartItemCount === 1 ? "" : "s"}
                                     </p>
                                 </div>
-                                <span className="text-xs text-slate-400">{cart.length} line(s)</span>
+                                <span className="text-xs text-slate-500">{cart.length} line(s)</span>
                             </div>
 
                             {cart.length === 0 ? (
@@ -2738,7 +2757,7 @@ export default function POS() {
                                         <p className="mt-3 font-medium text-slate-700">
                                             Cart is empty
                                         </p>
-                                        <p className="mt-1 text-sm text-slate-400">
+                                        <p className="mt-1 text-sm text-slate-500">
                                             Scan a barcode, enter a SKU, or choose a product to begin.
                                         </p>
                                         <button type="button" onClick={() => focusScanner()} className="mt-4 rounded-lg border px-4 py-2 text-sm font-medium">Focus Scanner — F1</button>
@@ -2825,7 +2844,7 @@ export default function POS() {
                                                         </div>
                                                         <div className="w-28 text-right">
                                                             <p className="text-xs text-slate-500">Total</p>
-                                                            {lineDiscount > 0 && <p className="text-xs text-slate-400 line-through">{formatMoney(gross)}</p>}
+                                                            {lineDiscount > 0 && <p className="text-xs text-slate-500 line-through">{formatMoney(gross)}</p>}
                                                             <p className="font-semibold text-slate-900">
                                                                 {formatMoney(lineTotal)}
                                                             </p>
@@ -2847,7 +2866,7 @@ export default function POS() {
                         </div>
                     </div>
 
-                    <div className="min-w-0 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)]">
+                    <div id="pos-cart" className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]">
                         <div className="max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                                 <h2 className="font-semibold text-slate-900">
@@ -2860,7 +2879,7 @@ export default function POS() {
                             <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="min-w-0">
-                                        <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Customer</p>
+                                        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Customer</p>
                                         {selectedCustomer ? (
                                             <>
                                                 <p className="mt-1 truncate font-semibold text-slate-900">{selectedCustomer.name}</p>
@@ -2893,7 +2912,7 @@ export default function POS() {
                                 )}
                             </div>
                             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-slate-400">Salesperson</label>
+                                <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-slate-500">Salesperson</label>
                                 <select
                                     disabled={isCheckingOut}
                                     value={selectedSalespersonId ?? ""}
@@ -2913,7 +2932,7 @@ export default function POS() {
                                 <div className="mb-3 rounded-lg border bg-white px-3 py-2 text-xs">{canApplyDiscount ? <>Discount authority: <strong>{discountUnlimited ? "Unlimited" : `Up to ${maxDiscountPercentage}%`}</strong></> : <span className="font-medium text-amber-700">Your account cannot apply discounts.</span>}</div>
                                 <div className="grid grid-cols-3 gap-2">{([['none', 'None'], ['fixed', 'KES'], ['percentage', '%']] as const).map(([type, label]) => <button key={type} type="button" disabled={!posOnline} onClick={() => updateSaleDiscount(type, type === "none" ? 0 : saleDiscountValue)} className={`rounded-lg border px-2 py-2 text-xs disabled:opacity-40 ${saleDiscountType === type ? "bg-slate-900 text-white" : "bg-white"}`}>{label}</button>)}</div>
                                 {saleDiscountType !== "none" && <input type="number" disabled={!posOnline} min="0" max={saleDiscountType === "percentage" ? 100 : afterItemDiscount} step="0.01" value={saleDiscountValue} onChange={(e) => updateSaleDiscount(saleDiscountType, Number(e.target.value))} className="mt-3 w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-40" />}
-                                {!posOnline && <p className="mt-2 text-xs text-amber-700">Discount authorization requires an online connection.</p>}
+                                {!posOnline && <p className="mt-2 text-xs text-amber-700">Discounts are unavailable offline because authorization requires a connection.</p>}
                                 {discountNeedsApproval && (
                                     <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                                         <p className="font-semibold">Manager approval required ({discountPercentage.toFixed(2)}%).</p>
@@ -2933,7 +2952,7 @@ export default function POS() {
                             </div>
                             <div className="border-t border-slate-200 pt-3">
                                 <div className="flex items-end justify-between gap-3">
-                                    <div><div className="text-xs font-medium uppercase tracking-wide text-slate-500">Total</div><div className="text-xs text-slate-400">{cart.length} line(s)</div></div>
+                                    <div><div className="text-xs font-medium uppercase tracking-wide text-slate-500">Total</div><div className="text-xs text-slate-500">{cart.length} line(s)</div></div>
                                     <span className="text-3xl font-bold tracking-tight text-slate-950">
                                         {formatMoney(total)}
                                     </span>
@@ -2960,37 +2979,46 @@ export default function POS() {
                 </div>
             </div>
 
+            <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-3 shadow-[0_-8px_24px_rgba(15,23,42,.12)] backdrop-blur lg:hidden">
+                <div className="mx-auto flex max-w-3xl items-center gap-3">
+                    <div className="min-w-0 flex-1"><p className="text-xs font-medium text-slate-500">{cartItemCount} item{cartItemCount === 1 ? "" : "s"}</p><p className="truncate text-lg font-bold text-slate-950">{formatMoney(total)}</p></div>
+                    <button type="button" disabled={!shiftOpen || cart.length === 0 || isCheckingOut} onClick={() => { if (!shiftOpen || !cart.length) return; setCheckoutError(""); setScanMessage(""); setScanMessageType(""); setPaymentMethod("cash"); void loadPaymentMethods(); setShowCheckout(true); setMpesaStatus(""); }} className="min-h-12 min-w-36 rounded-xl bg-brand-700 px-6 py-3 text-base font-bold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50">{shiftOpen ? "Pay" : "Open shift"}</button>
+                </div>
+                {!shiftOpen && <p className="mx-auto mt-1 max-w-3xl text-xs text-amber-700">Open your cashier shift before taking payment.</p>}
+                {cart.length === 0 && shiftOpen && <p className="mx-auto mt-1 max-w-3xl text-xs text-slate-500">Add an item to start a sale.</p>}
+            </div>
+            <div aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</div>
             {showCashMovementModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowCashMovementModal(false)} title={movementType.replaceAll("_", " ")} closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <form onSubmit={submitCashMovement} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
-                        <div className="flex items-start justify-between"><div><h2 className="text-xl font-semibold capitalize text-slate-900">{movementType.replaceAll("_", " ")}</h2><p className="mt-1 text-sm text-slate-500">Record this movement against the open cash drawer.</p></div><button type="button" onClick={() => setShowCashMovementModal(false)} className="text-2xl text-slate-400">×</button></div>
+                        <div className="flex items-start justify-between"><div><h2 className="text-xl font-semibold capitalize text-slate-900">{movementType.replaceAll("_", " ")}</h2><p className="mt-1 text-sm text-slate-500">Record this movement against the open cash drawer.</p></div><button type="button" onClick={() => setShowCashMovementModal(false)} className="text-2xl text-slate-500">×</button></div>
                         <label className="block text-sm font-medium text-slate-700">Amount<input required type="number" min="0.01" step="0.01" value={movementAmount} onChange={(event) => setMovementAmount(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
                         <label className="block text-sm font-medium text-slate-700">Reason<textarea required value={movementReason} onChange={(event) => setMovementReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-3" /></label>
                         <label className="block text-sm font-medium text-slate-700">Reference (optional)<input value={movementReference} onChange={(event) => setMovementReference(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
                         {shiftError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{shiftError}</div>}
                         <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowCashMovementModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button disabled={isSavingMovement || !movementReason.trim()} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSavingMovement ? "Saving..." : "Record Movement"}</button></div>
                     </form>
-                </div>
+                </Modal>
             )}
 
             {showOpenShiftModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowOpenShiftModal(false)} title="Open Cashier Shift" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <form onSubmit={submitOpenShift} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
                         <div className="flex items-start justify-between">
                             <div><h2 className="text-xl font-semibold text-slate-900">Open Cashier Shift</h2><p className="mt-1 text-sm text-slate-500">Record the cash drawer opening float.</p></div>
-                            <button type="button" onClick={() => setShowOpenShiftModal(false)} className="text-2xl text-slate-400">×</button>
+                            <button type="button" onClick={() => setShowOpenShiftModal(false)} className="text-2xl text-slate-500">×</button>
                         </div>
                         <label className="block text-sm font-medium text-slate-700">Opening Float<input required type="number" min="0" step="0.01" value={openingFloat} onChange={(event) => setOpeningFloat(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
                         {shiftError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{shiftError}</div>}
                         <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowOpenShiftModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button disabled={isOpeningShift} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isOpeningShift ? "Opening..." : "Open Shift"}</button></div>
                     </form>
-                </div>
+                </Modal>
             )}
 
             {showCloseShiftModal && cashierShift && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowCloseShiftModal(false)} title="Close Cashier Shift" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <form onSubmit={submitCloseShift} className="w-full max-w-lg space-y-5 rounded-2xl bg-white p-6 shadow-xl">
-                        <div className="flex items-start justify-between"><div><h2 className="text-xl font-semibold text-slate-900">Close Cashier Shift</h2><p className="mt-1 text-sm text-slate-500">Count the physical cash in the drawer before closing.</p></div><button type="button" onClick={() => setShowCloseShiftModal(false)} className="text-2xl text-slate-400">×</button></div>
+                        <div className="flex items-start justify-between"><div><h2 className="text-xl font-semibold text-slate-900">Close Cashier Shift</h2><p className="mt-1 text-sm text-slate-500">Count the physical cash in the drawer before closing.</p></div><button type="button" onClick={() => setShowCloseShiftModal(false)} className="text-2xl text-slate-500">×</button></div>
                         {offlineQueue.some((sale) => sale.shiftId === cashierShift.id && isOfflineSaleBlockingShiftClose(sale)) && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">This shift still has unresolved offline cash sales and cannot be closed.</div>}
                         <div className="grid grid-cols-2 gap-3">
                             <ShiftKPI label="Opening Float" value={formatMoney(cashierShift.opening_float)} />
@@ -3004,23 +3032,23 @@ export default function POS() {
                         {shiftError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{shiftError}</div>}
                         <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowCloseShiftModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button type="submit" disabled={isClosingShift} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isClosingShift ? "Closing..." : "Close Shift"}</button></div>
                     </form>
-                </div>
+                </Modal>
             )}
 
             {showShiftHistory && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowShiftHistory(false)} title="Cashier Shift History" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="max-h-[85vh] w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-xl">
-                        <div className="flex items-center justify-between border-b p-5"><div><h2 className="text-xl font-semibold text-slate-900">Cashier Shift History</h2><p className="text-sm text-slate-500">Your recent register sessions.</p></div><button type="button" onClick={() => setShowShiftHistory(false)} className="text-2xl text-slate-400">×</button></div>
+                        <div className="flex items-center justify-between border-b p-5"><div><h2 className="text-xl font-semibold text-slate-900">Cashier Shift History</h2><p className="text-sm text-slate-500">Your recent register sessions.</p></div><button type="button" onClick={() => setShowShiftHistory(false)} className="text-2xl text-slate-500">×</button></div>
                         <div className="max-h-[70vh] overflow-auto"><table className="min-w-full text-sm"><thead className="sticky top-0 bg-slate-50"><tr className="border-b text-left">{["Date", "Branch", "Float", "Cash Sales", "Expected", "Counted", "Variance", "Status"].map((heading) => <th key={heading} className="px-4 py-3">{heading}</th>)}</tr></thead><tbody>
                             {shiftHistory.map((shift) => <tr key={shift.id} className="border-b"><td className="px-4 py-3">{shift.shift_date}</td><td className="px-4 py-3">{shift.branch_name}</td><td className="px-4 py-3">{formatMoney(shift.opening_float)}</td><td className="px-4 py-3">{formatMoney(shift.cash_sales)}</td><td className="px-4 py-3">{formatMoney(shift.expected_cash)}</td><td className="px-4 py-3">{shift.counted_cash === null ? "—" : formatMoney(shift.counted_cash)}</td><td className={`px-4 py-3 font-semibold ${Number(shift.variance) < 0 ? "text-red-600" : Number(shift.variance) > 0 ? "text-amber-600" : "text-emerald-600"}`}>{shift.status === "open" ? "—" : formatMoney(shift.variance)}</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-medium ${shift.status === "open" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-700"}`}>{shift.status}</span></td></tr>)}
                             {!shiftHistory.length && <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">No cashier shifts found.</td></tr>}
                         </tbody></table></div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showHoldSale && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowHoldSale(false)} title="Hold Sale" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
                         <div className="flex justify-between border-b p-5"><div><h2 className="text-lg font-semibold">Hold Sale</h2><p className="text-sm text-slate-500">Park this cart and serve another customer.</p></div><button type="button" disabled={isHoldingSale} onClick={() => setShowHoldSale(false)}>×</button></div>
                         <div className="space-y-4 p-6">
@@ -3031,11 +3059,11 @@ export default function POS() {
                             <button type="button" disabled={isHoldingSale || !cart.length} onClick={() => void holdCurrentSale()} className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{isHoldingSale ? "Holding..." : "Hold Sale"}</button>
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showHeldSales && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowHeldSales(false)} title="Held Sales" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-3xl rounded-2xl bg-white shadow-xl">
                         <div className="flex justify-between border-b p-5"><div><h2 className="text-lg font-semibold">Held Sales</h2><p className="text-sm text-slate-500">Resume a parked customer sale.</p></div><button type="button" onClick={() => setShowHeldSales(false)}>×</button></div>
                         <div className="max-h-[70vh] overflow-y-auto p-5">
@@ -3043,15 +3071,15 @@ export default function POS() {
                             {isLoadingHeldSales ? <p className="py-12 text-center">Loading held sales...</p> : !heldSales.length ? <p className="py-12 text-center">No held sales</p> : <div className="space-y-3">{heldSales.map((sale) => <div key={sale.id} className="rounded-xl border p-4"><div className="flex justify-between gap-4"><div><h3 className="font-semibold">{sale.hold_label || "Held Sale"}</h3><p className="text-xs text-slate-500">{sale.sale_number}</p><p className="mt-1 text-xs font-medium text-blue-700">{sale.customer_name ? `Customer: ${sale.customer_name}` : "Walk-in Customer"}</p>{sale.hold_note && <p className="mt-2 text-sm">{sale.hold_note}</p>}<p className="mt-2 text-xs text-slate-500">Held {formatHeldAge(sale.updated_at)} ago</p><p className="mt-1 font-semibold text-slate-900">{formatMoney(sale.total)}</p><p className="text-xs text-slate-500">{sale.items.length} item{sale.items.length === 1 ? "" : "s"}</p></div><div className="flex gap-2"><button type="button" onClick={() => void cancelHeldSale(sale)} className="rounded-lg border border-red-200 px-3 py-2 text-red-600">Cancel</button><button type="button" onClick={() => void resumeHeldSale(sale)} className="rounded-lg bg-slate-900 px-4 py-2 text-white">Resume</button></div></div></div>)}</div>}
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showRecoveryModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowRecoveryModal(false)} title="Recover Paid Draft" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-xl">
                         <div className="flex items-center justify-between border-b p-5">
                             <div><h2 className="text-xl font-semibold text-slate-900">Recover Paid Draft</h2><p className="text-sm text-slate-500">Finish an original sale that already has a verified payment.</p></div>
-                            <button type="button" onClick={() => { setShowRecoveryModal(false); setSelectedRecoverySale(null); }} className="text-2xl text-slate-400">×</button>
+                            <button type="button" onClick={() => { setShowRecoveryModal(false); setSelectedRecoverySale(null); }} className="text-2xl text-slate-500">×</button>
                         </div>
                         <div className="max-h-[75vh] overflow-y-auto p-5">
                             {recoveryError && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{recoveryError}</div>}
@@ -3089,18 +3117,18 @@ export default function POS() {
                             )}
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showCustomerSelector && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowCustomerSelector(false)} title="Select Customer" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-xl">
                         <div className="flex items-start justify-between border-b border-slate-200 px-6 py-5">
                             <div>
                                 <h2 className="text-lg font-semibold text-slate-900">Select Customer</h2>
                                 <p className="mt-1 text-sm text-slate-500">Search by customer name or phone.</p>
                             </div>
-                            <button type="button" onClick={() => setShowCustomerSelector(false)} className="text-2xl text-slate-400 hover:text-slate-700">×</button>
+                            <button type="button" onClick={() => setShowCustomerSelector(false)} className="text-2xl text-slate-500 hover:text-slate-700">×</button>
                         </div>
                         <div className="border-b border-slate-200 p-5">
                             <div className="flex flex-col gap-3 sm:flex-row">
@@ -3117,14 +3145,14 @@ export default function POS() {
                             {isLoadingCustomers ? (
                                 <p className="py-10 text-center text-sm text-slate-500">Loading customers...</p>
                             ) : customers.length === 0 ? (
-                                <div className="py-10 text-center"><p className="font-medium text-slate-700">No customers found</p><p className="mt-1 text-sm text-slate-400">Try another search or create a new customer.</p></div>
+                                <div className="py-10 text-center"><p className="font-medium text-slate-700">No customers found</p><p className="mt-1 text-sm text-slate-500">Try another search or create a new customer.</p></div>
                             ) : (
                                 <div className="space-y-2">
                                     {customers.map((customer) => (
                                         <button key={customer.id} type="button" onClick={() => { setSelectedCustomer(customer); setShowCustomerSelector(false); }} className={`w-full rounded-xl border p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-50 ${selectedCustomer?.id === customer.id ? "border-emerald-400 bg-emerald-50" : "border-slate-200"}`}>
                                             <div className="flex items-start justify-between gap-4">
-                                                <div className="min-w-0"><p className="font-semibold text-slate-900">{customer.name}</p><p className="mt-1 text-sm text-slate-500">{customer.phone || "No phone"}</p>{customer.town && <p className="mt-1 text-xs text-slate-400">{customer.town}</p>}</div>
-                                                <div className="text-right"><p className="text-xs text-slate-400">Purchases</p><p className="font-semibold text-slate-700">{customer.sales_count}</p></div>
+                                                <div className="min-w-0"><p className="font-semibold text-slate-900">{customer.name}</p><p className="mt-1 text-sm text-slate-500">{customer.phone || "No phone"}</p>{customer.town && <p className="mt-1 text-xs text-slate-500">{customer.town}</p>}</div>
+                                                <div className="text-right"><p className="text-xs text-slate-500">Purchases</p><p className="font-semibold text-slate-700">{customer.sales_count}</p></div>
                                             </div>
                                         </button>
                                     ))}
@@ -3132,15 +3160,15 @@ export default function POS() {
                             )}
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showQuickCustomer && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4">
+                <Modal open={true} onClose={() => setShowQuickCustomer(false)} title="New Customer" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
                         <div className="flex items-start justify-between border-b border-slate-200 px-6 py-5">
                             <div><h2 className="text-lg font-semibold text-slate-900">New Customer</h2><p className="mt-1 text-sm text-slate-500">Add a customer without leaving POS.</p></div>
-                            <button type="button" disabled={isCreatingCustomer} onClick={() => setShowQuickCustomer(false)} className="text-2xl text-slate-400">×</button>
+                            <button type="button" disabled={isCreatingCustomer} onClick={() => setShowQuickCustomer(false)} className="text-2xl text-slate-500">×</button>
                         </div>
                         <div className="space-y-4 p-6">
                             <div><label className="mb-2 block text-sm font-medium text-slate-700">Customer Name *</label><input type="text" autoFocus value={quickCustomerName} onChange={(event) => setQuickCustomerName(event.target.value)} placeholder="e.g. John Kamau" className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-slate-500" /></div>
@@ -3151,11 +3179,11 @@ export default function POS() {
                             <button type="button" disabled={isCreatingCustomer || !quickCustomerName.trim()} onClick={() => void createQuickCustomer()} className="w-full rounded-lg bg-emerald-600 px-4 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{isCreatingCustomer ? "Creating..." : "Create & Select Customer"}</button>
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {selectedProduct && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setSelectedProduct(null)} title="Select Variant" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-xl">
                         <div className="flex items-start justify-between border-b border-slate-200 px-6 py-5">
                             <div>
@@ -3168,7 +3196,7 @@ export default function POS() {
                                     setSelectedProduct(null);
                                     setSelectedProductVariants([]);
                                 }}
-                                className="text-2xl text-slate-400 hover:text-slate-700"
+                                className="text-2xl text-slate-500 hover:text-slate-700"
                             >
                                 ×
                             </button>
@@ -3239,11 +3267,11 @@ export default function POS() {
                             )}
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showCheckout && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowCheckout(false)} title="Complete Payment" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
                         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
                             <div>
@@ -3253,7 +3281,7 @@ export default function POS() {
                                 <p className="text-sm text-slate-500">
                                     Amount due: <strong>{formatMoney(amountDueAfterLoyalty)}</strong>
                                 </p>
-                                <p className="mt-1 text-xs text-slate-400">
+                                <p className="mt-1 text-xs text-slate-500">
                                     Customer: <strong className="text-slate-600">{selectedCustomer ? selectedCustomer.name : "Walk-in"}</strong>
                                 </p>
                             </div>
@@ -3261,7 +3289,7 @@ export default function POS() {
                                 type="button"
                                 disabled={isCheckingOut}
                                 onClick={() => setShowCheckout(false)}
-                                className="text-2xl text-slate-400 hover:text-slate-700"
+                                className="text-2xl text-slate-500 hover:text-slate-700"
                             >
                                 ×
                             </button>
@@ -3305,6 +3333,8 @@ export default function POS() {
                                     </button>
                                     );
                                 })}
+                                {availablePaymentMethods.some((method) => method.method_type === "credit") && (!selectedCustomer || !selectedCustomer.allow_credit) && <p className="col-span-full text-xs text-slate-500">Select a credit-enabled customer to use credit.</p>}
+                                {!posOnline && <p className="col-span-full text-xs text-amber-700">Offline mode accepts cash payments only.</p>}
                                 {splitAvailable && (
                                     <button
                                         type="button"
@@ -3428,7 +3458,7 @@ export default function POS() {
                             )}
                         {paymentMethod === "bank" && <div className="space-y-4"><div><label className="mb-2 block text-sm font-medium">Bank amount</label><input type="number" min="0" step="0.01" value={bankAmount} onChange={(e) => setBankAmount(e.target.value)} placeholder={amountDueAfterLoyalty.toFixed(2)} className="w-full rounded-lg border px-4 py-3" /></div><div><label className="mb-2 block text-sm font-medium">Transfer reference</label><input value={bankReference} onChange={(e) => setBankReference(e.target.value)} className="w-full rounded-lg border px-4 py-3" placeholder="Bank transaction reference" /></div><p className="text-xs text-amber-700">Confirm the reference against your bank before completing the sale. Automated verification is enabled when a bank provider is configured.</p></div>}
 
-                            {paymentMethod === "card" && <div className="space-y-4"><label className="block text-sm font-medium">Terminal Reference<input value={cardReference} onChange={(event) => setCardReference(event.target.value)} placeholder="Card transaction reference" className="mt-1 w-full rounded-xl border px-4 py-3" /></label><label className="block text-sm font-medium">Last 4 Digits <span className="font-normal text-slate-400">(optional)</span><input inputMode="numeric" maxLength={4} value={cardLast4} onChange={(event) => setCardLast4(event.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="1234" className="mt-1 w-full rounded-xl border px-4 py-3" /></label><p className="text-xs text-slate-500">Record only the external terminal reference and optional last four digits. Never enter a full card number, CVV, or PIN.</p></div>}
+                            {paymentMethod === "card" && <div className="space-y-4"><label className="block text-sm font-medium">Terminal Reference<input value={cardReference} onChange={(event) => setCardReference(event.target.value)} placeholder="Card transaction reference" className="mt-1 w-full rounded-xl border px-4 py-3" /></label><label className="block text-sm font-medium">Last 4 Digits <span className="font-normal text-slate-500">(optional)</span><input inputMode="numeric" maxLength={4} value={cardLast4} onChange={(event) => setCardLast4(event.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="1234" className="mt-1 w-full rounded-xl border px-4 py-3" /></label><p className="text-xs text-slate-500">Record only the external terminal reference and optional last four digits. Never enter a full card number, CVV, or PIN.</p></div>}
 
                             {paymentMethod === "cheque" && <div className="space-y-4"><label className="block text-sm font-medium">Cheque Number<input value={chequeNumber} onChange={(event) => setChequeNumber(event.target.value)} className="mt-1 w-full rounded-xl border px-4 py-3" /></label><label className="block text-sm font-medium">Bank<input value={chequeBank} onChange={(event) => setChequeBank(event.target.value)} placeholder="KCB, Equity, Co-op..." className="mt-1 w-full rounded-xl border px-4 py-3" /></label><label className="block text-sm font-medium">Cheque Date<input type="date" value={chequeDate} onChange={(event) => setChequeDate(event.target.value)} className="mt-1 w-full rounded-xl border px-4 py-3" /></label><p className="text-xs text-amber-700">Cheque funds remain receivable until the cheque-clearance workflow confirms settlement.</p></div>}
 
@@ -3468,7 +3498,7 @@ export default function POS() {
                                     </div>}
                                     {paymentMethodEnabled("bank") && <div><label className="mb-2 block text-sm font-medium">Bank portion</label><input type="number" min="0" step="0.01" value={splitBank} onChange={(e) => setSplitBank(e.target.value)} className="w-full rounded-lg border px-4 py-3" /></div>}
                                     {paymentMethodEnabled("bank") && Number(splitBank) > 0 && <div><label className="mb-2 block text-sm font-medium">Bank reference</label><input value={splitBankReference} onChange={(e) => setSplitBankReference(e.target.value)} className="w-full rounded-lg border px-4 py-3" /></div>}
-                                    {paymentMethodEnabled("card") && <div className="space-y-2"><label className="block text-sm font-medium">Card<input type="number" min="0" step="0.01" value={splitCard} onChange={(event) => setSplitCard(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label>{Number(splitCard) > 0 && <><label className="block text-sm font-medium">Card terminal reference<input value={splitCardReference} onChange={(event) => setSplitCardReference(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label><label className="block text-sm font-medium">Card last 4 <span className="font-normal text-slate-400">(optional)</span><input inputMode="numeric" maxLength={4} value={splitCardLast4} onChange={(event) => setSplitCardLast4(event.target.value.replace(/\D/g, "").slice(0, 4))} className="mt-1 w-full rounded-lg border px-4 py-3" /></label></>}</div>}
+                                    {paymentMethodEnabled("card") && <div className="space-y-2"><label className="block text-sm font-medium">Card<input type="number" min="0" step="0.01" value={splitCard} onChange={(event) => setSplitCard(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label>{Number(splitCard) > 0 && <><label className="block text-sm font-medium">Card terminal reference<input value={splitCardReference} onChange={(event) => setSplitCardReference(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label><label className="block text-sm font-medium">Card last 4 <span className="font-normal text-slate-500">(optional)</span><input inputMode="numeric" maxLength={4} value={splitCardLast4} onChange={(event) => setSplitCardLast4(event.target.value.replace(/\D/g, "").slice(0, 4))} className="mt-1 w-full rounded-lg border px-4 py-3" /></label></>}</div>}
                                     {paymentMethodEnabled("cheque") && <div className="space-y-2"><label className="block text-sm font-medium">Cheque<input type="number" min="0" step="0.01" value={splitCheque} onChange={(event) => setSplitCheque(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label>{Number(splitCheque) > 0 && <><label className="block text-sm font-medium">Cheque number<input value={splitChequeNumber} onChange={(event) => setSplitChequeNumber(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label><label className="block text-sm font-medium">Cheque bank<input value={splitChequeBank} onChange={(event) => setSplitChequeBank(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label><label className="block text-sm font-medium">Cheque date<input type="date" value={splitChequeDate} onChange={(event) => setSplitChequeDate(event.target.value)} className="mt-1 w-full rounded-lg border px-4 py-3" /></label></>}</div>}
                                     {paymentMethodEnabled("mpesa") && Number(splitMpesa || 0) > 0 && <div>
                                         <label className="mb-2 block text-sm font-medium text-slate-700">
@@ -3520,11 +3550,11 @@ export default function POS() {
                             {isCheckingOut && <div className="text-center text-sm font-medium text-slate-500">Processing payment and completing sale. Do not close this page.</div>}
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showPaymentOverride && paymentOverrideContext && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowPaymentOverride(false)} title="Request Payment Authorization" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
                         <h2 className="text-lg font-semibold text-slate-900">Request Payment Authorization</h2>
                         <p className="mt-1 text-sm text-slate-500">A manager must approve this restricted tender before the sale can complete.</p>
@@ -3532,11 +3562,11 @@ export default function POS() {
                         <label className="mt-4 block text-sm font-medium">Reason<textarea rows={3} maxLength={500} value={paymentOverrideReason} onChange={(event) => setPaymentOverrideReason(event.target.value)} placeholder="Explain why this payment should be accepted" className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
                         <div className="mt-5 flex justify-end gap-2"><button type="button" disabled={requestingPaymentOverride} onClick={() => setShowPaymentOverride(false)} className="rounded-lg border px-4 py-2">Cancel</button><button type="button" disabled={requestingPaymentOverride || paymentOverrideReason.trim().length < 3} onClick={() => void submitPaymentOverrideRequest()} className="rounded-lg bg-amber-600 px-4 py-2 font-semibold text-white disabled:opacity-40">{requestingPaymentOverride ? "Requesting…" : "Send to Manager"}</button></div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showOfflineReviews && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                <Modal open={true} onClose={() => setShowOfflineReviews(false)} title="Offline Sale Review Center" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="max-h-[92vh] w-full max-w-6xl overflow-hidden rounded-2xl bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b px-6 py-4">
                             <div><h2 className="text-xl font-bold text-slate-900">Offline Sale Review Center</h2><p className="mt-1 text-sm text-slate-500">Resolve cash sales that could not be synchronized automatically.</p></div>
@@ -3547,7 +3577,7 @@ export default function POS() {
                             <div className="overflow-y-auto border-r bg-slate-50 p-4">
                                 {offlineReviewLoading && <div className="py-8 text-center text-sm text-slate-500">Loading reviews...</div>}
                                 {!offlineReviewLoading && !offlineReviews.length && <div className="py-8 text-center text-sm text-slate-500">No {offlineReviewStatusFilter} reviews.</div>}
-                                <div className="space-y-3">{offlineReviews.map((review) => <button key={review.id} type="button" onClick={() => { setSelectedOfflineReview(review); setOfflineReviewNote(review.review_note || ""); setOfflineReviewError(""); }} className={`w-full rounded-xl border p-4 text-left ${selectedOfflineReview?.id === review.id ? "border-slate-900 bg-white" : "border-slate-200 bg-white"}`}><div className="flex items-start justify-between gap-3"><div><div className="font-semibold text-slate-900">{review.sale_number}</div><div className="mt-1 text-xs text-slate-500">{review.cashier_name} • {review.branch_name}</div></div><span className="rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800">{offlineConflictLabel(review.conflict_type)}</span></div><div className="mt-3 text-sm font-semibold">{formatMoney(Number(review.payload?.expected_total ?? 0))}</div><div className="mt-1 line-clamp-2 text-xs text-slate-500">{review.conflict_message}</div></button>)}</div>
+                                <div className="space-y-3">{offlineReviews.map((review) => <button key={review.id} type="button" onClick={() => { setSelectedOfflineReview(review); setOfflineReviewNote(review.review_note || ""); setOfflineReviewError(""); }} className={`w-full rounded-xl border p-4 text-left ${selectedOfflineReview?.id === review.id ? "border-slate-900 bg-white" : "border-slate-200 bg-white"}`}><div className="flex items-start justify-between gap-3"><div><div className="font-semibold text-slate-900">{review.sale_number}</div><div className="mt-1 text-xs text-slate-500">{review.cashier_name} • {review.branch_name}</div></div><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">{offlineConflictLabel(review.conflict_type)}</span></div><div className="mt-3 text-sm font-semibold">{formatMoney(Number(review.payload?.expected_total ?? 0))}</div><div className="mt-1 line-clamp-2 text-xs text-slate-500">{review.conflict_message}</div></button>)}</div>
                             </div>
                             <div className="overflow-y-auto p-6">
                                 {!selectedOfflineReview && <div className="flex h-full min-h-64 items-center justify-center text-sm text-slate-500">Select an offline sale to review.</div>}
@@ -3558,17 +3588,17 @@ export default function POS() {
                                     <div><h4 className="mb-3 font-semibold">Offline Sale Items</h4><div className="overflow-hidden rounded-xl border">{selectedOfflineReview.payload?.items?.map((item, index) => <div key={`${item.product_id}-${item.variant_id ?? "base"}-${index}`} className="grid grid-cols-3 gap-3 border-b px-4 py-3 text-sm last:border-b-0"><div><div className="text-xs text-slate-500">Product</div><div className="font-medium">#{item.product_id}{item.variant_id ? ` / Variant #${item.variant_id}` : ""}</div></div><div><div className="text-xs text-slate-500">Quantity</div><div className="font-medium">{item.quantity}</div></div><div><div className="text-xs text-slate-500">Offline Price</div><div className="font-medium">{formatMoney(Number(item.expected_unit_price))}</div></div></div>)}</div></div>
                                     <div><label className="mb-2 block text-sm font-medium text-slate-700">Manager Note</label><textarea rows={3} value={offlineReviewNote} disabled={selectedOfflineReview.status !== "pending"} onChange={(event) => setOfflineReviewNote(event.target.value)} placeholder="Explain the resolution..." className="w-full rounded-xl border px-3 py-3 text-sm disabled:bg-slate-50" /></div>
                                     {offlineReviewError && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{offlineReviewError}</div>}
-                                    {selectedOfflineReview.status === "pending" && <div className="flex flex-wrap gap-3 border-t pt-5"><button type="button" disabled={offlineReviewResolving} onClick={() => void handleOfflineReviewAction("retry")} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{offlineReviewResolving ? "Processing..." : "Retry Sync"}</button>{selectedOfflineReview.conflict_type === "price_changed" && <button type="button" disabled={offlineReviewResolving} onClick={() => { if (window.confirm("Honor the original offline price? This will create an audited manager price override.")) void handleOfflineReviewAction("honor_offline_price"); }} className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Honor Offline Price</button>}<button type="button" disabled={offlineReviewResolving} onClick={() => { if (window.confirm("Reject this offline cash sale? The physical cash will require manual resolution.")) void handleOfflineReviewAction("reject"); }} className="rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Reject</button></div>}
+                                    {selectedOfflineReview.status === "pending" && <div className="flex flex-wrap gap-3 border-t pt-5"><button type="button" disabled={offlineReviewResolving} onClick={() => void handleOfflineReviewAction("retry")} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{offlineReviewResolving ? "Processing..." : "Retry Sync"}</button>{selectedOfflineReview.conflict_type === "price_changed" && <button type="button" disabled={offlineReviewResolving} onClick={async () => { if (await confirm({ title: "Honor offline price?", message: "This creates an audited manager price override at the original offline price.", confirmLabel: "Honor price", variant: "danger" })) await handleOfflineReviewAction("honor_offline_price"); }} className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Honor Offline Price</button>}<button type="button" disabled={offlineReviewResolving} onClick={async () => { if (await confirm({ title: "Reject offline cash sale?", message: "The physical cash from this sale will need manual resolution.", confirmLabel: "Reject sale", variant: "danger" })) await handleOfflineReviewAction("reject"); }} className="rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Reject</button></div>}
                                     {selectedOfflineReview.status !== "pending" && <div className="rounded-xl border bg-slate-50 p-4"><div className="font-semibold">{selectedOfflineReview.status.toUpperCase()}</div>{selectedOfflineReview.reviewed_by_name && <div className="mt-2 text-sm text-slate-600">Reviewed by: {selectedOfflineReview.reviewed_by_name}</div>}{selectedOfflineReview.review_note && <div className="mt-2 text-sm text-slate-600">Note: {selectedOfflineReview.review_note}</div>}{selectedOfflineReview.server_sale && <div className="mt-2 text-sm font-medium text-emerald-700">Server Sale #{selectedOfflineReview.server_sale}</div>}</div>}
                                 </div>}
                             </div>
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {showReceipts && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setShowReceipts(false)} title="Recent Receipts" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
                         <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">Recent Receipts</h2><button type="button" onClick={() => setShowReceipts(false)} className="text-slate-500">Close</button></div>
                         <div className="mt-4 flex gap-2"><input value={receiptSearch} onChange={(event) => setReceiptSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void loadReceipts(); }} placeholder="Sale number, customer, phone or payment reference" className="min-w-0 flex-1 rounded-lg border px-3 py-2" /><button type="button" onClick={() => void loadReceipts()} className="rounded-lg bg-slate-900 px-4 py-2 text-white">Search</button></div>
@@ -3583,15 +3613,15 @@ export default function POS() {
                             {!receiptLoading && !recentReceipts.length && <p className="text-sm text-slate-500">No receipts found.</p>}
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
 
             {receiptHistorySale && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4"><div className="w-full max-w-md rounded-2xl bg-white p-6"><div className="flex justify-between"><div><h2 className="font-semibold">Print History</h2><p className="text-sm text-slate-500">{receiptHistorySale.sale_number} · {receiptHistory.length} prints</p></div><button type="button" onClick={() => setReceiptHistorySale(null)}>Close</button></div><div className="mt-4 space-y-2">{receiptHistory.map((log, index) => <div key={log.id} className="rounded-lg border p-3 text-sm"><div className="font-semibold capitalize">{log.print_type === "reprint" ? `Reprint #${receiptHistory.length - index}` : "Original"}</div><div>{log.printed_by_name}</div><div className="text-xs text-slate-500">{new Date(log.printed_at).toLocaleString("en-KE")}</div></div>)}</div></div></div>
+                <Modal open={true} onClose={() => setReceiptHistorySale(null)} title="Print History" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none"><div className="w-full max-w-md rounded-2xl bg-white p-6"><div className="flex justify-between"><div><h2 className="font-semibold">Print History</h2><p className="text-sm text-slate-500">{receiptHistorySale.sale_number} · {receiptHistory.length} prints</p></div><button type="button" onClick={() => setReceiptHistorySale(null)}>Close</button></div><div className="mt-4 space-y-2">{receiptHistory.map((log, index) => <div key={log.id} className="rounded-lg border p-3 text-sm"><div className="font-semibold capitalize">{log.print_type === "reprint" ? `Reprint #${receiptHistory.length - index}` : "Original"}</div><div>{log.printed_by_name}</div><div className="text-xs text-slate-500">{new Date(log.printed_at).toLocaleString("en-KE")}</div></div>)}</div></div></Modal>
             )}
 
             {completedSale && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                <Modal open={true} onClose={() => setCompletedSale(null)} title="Sale Completed" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-xl">
                         <div className="p-6 text-center">
                             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
@@ -3635,10 +3665,9 @@ export default function POS() {
                                 </div>
                             </div>
 
-                            {completedSale.payments.some((payment) => Number(payment.change_amount) > 0) && (
-                                <div className="mt-4 rounded-xl bg-emerald-50 p-4">
-                                    <p className="text-sm text-emerald-700">Change Due</p>
-                                    <p className="mt-1 text-2xl font-bold text-emerald-800">
+                                <div className="mt-4 rounded-xl bg-emerald-50 p-5 text-center">
+                                    <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">Change due</p>
+                                    <p className="mt-1 text-4xl font-bold text-emerald-900">
                                         {formatMoney(
                                             completedSale.payments.reduce(
                                                 (sum, payment) => sum + Number(payment.change_amount),
@@ -3647,7 +3676,6 @@ export default function POS() {
                                         )}
                                     </p>
                                 </div>
-                            )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-3 border-t border-slate-200 p-5">
@@ -3671,7 +3699,7 @@ export default function POS() {
                             </button>
                         </div>
                     </div>
-                </div>
+                </Modal>
             )}
         </AppLayout>
     );

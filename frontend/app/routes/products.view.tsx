@@ -10,6 +10,7 @@ import Barcode from "react-barcode";
 import { QRCodeSVG } from "qrcode.react";
 
 import AppLayout from "../components/layout/AppLayout";
+import { useConfirm } from "../components/ui/ConfirmDialog";
 import {
     productApi,
     productVariantApi,
@@ -22,6 +23,7 @@ import {
 } from "../lib/api";
 
 export default function ProductView() {
+    const confirm = useConfirm();
     const navigate = useNavigate();
     const params = useParams();
 
@@ -154,7 +156,7 @@ export default function ProductView() {
             return;
         }
 
-        if (!window.confirm("Remove this product image?")) {
+        if (!await confirm({ title: "Remove this product image?", message: "The image will be removed from this product. This action cannot be undone.", confirmLabel: "Remove image", variant: "danger" })) {
             return;
         }
 
@@ -277,9 +279,7 @@ export default function ProductView() {
     }
 
     async function handleDeleteVariant(variant: ProductVariant) {
-        const confirmed = window.confirm(
-            `Delete variant ${variant.sku}?`,
-        );
+        const confirmed = await confirm({ title: `Delete variant ${variant.sku}?`, message: "This product variant will be permanently removed.", confirmLabel: "Delete variant", variant: "danger" });
 
         if (!confirmed) {
             return;
@@ -991,7 +991,7 @@ function Detail({
 }) {
     return (
         <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 {label}
             </p>
 

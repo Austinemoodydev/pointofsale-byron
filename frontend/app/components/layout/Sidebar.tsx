@@ -1,6 +1,9 @@
 ﻿import { NavLink } from "react-router";
 
+import { useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
+import { businessSettingsApi } from "../../lib/api";
+import { humanRole } from "../../lib/format";
 import { LegalLinks } from "../legal/LegalPage";
 import {
     BarChart3,
@@ -183,24 +186,22 @@ type SidebarProps = {
     onNavigate?: () => void;
 };
 
-function humanRole(role?: string) {
-    if (!role) return "User";
-
-    return role
-        .split("_")
-        .map(
-            (word) =>
-                word.charAt(0).toUpperCase() +
-                word.slice(1),
-        )
-        .join(" ");
-}
-
 export default function Sidebar({
     open = false,
     onNavigate,
 }: SidebarProps) {
     const { user } = useAuth();
+    const [businessName, setBusinessName] = useState("DukaOS");
+
+    useEffect(() => {
+        let active = true;
+        void businessSettingsApi.get()
+            .then((settings) => {
+                if (active) setBusinessName(settings.business?.trading_name?.trim() || settings.business?.name || "DukaOS");
+            })
+            .catch(() => undefined);
+        return () => { active = false; };
+    }, []);
 
     const displayName =
         user?.first_name?.trim() ||
@@ -280,9 +281,7 @@ export default function Sidebar({
             <div className="sidebar-footer">
                 <LegalLinks className="sidebar-legal-links" />
                 <div className="business-info">
-                    <strong>
-                        DukaOS
-                    </strong>
+                    <strong>{businessName}</strong>
 
                     <span>
                         Business workspace

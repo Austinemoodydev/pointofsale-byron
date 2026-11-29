@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import AppLayout from "../components/layout/AppLayout";
+import { useConfirm } from "../components/ui/ConfirmDialog";
 import {
     accountingApi,
     type AccountingAccount,
@@ -37,6 +38,7 @@ const money = (value: string | number | null | undefined) =>
     );
 
 export default function Accounting() {
+    const confirm = useConfirm();
     const [tab, setTab] = useState<Tab>("overview");
     const [accounts, setAccounts] = useState<AccountingAccount[]>([]);
     const [journals, setJournals] = useState<JournalEntry[]>([]);
@@ -124,8 +126,16 @@ export default function Accounting() {
         }
     }
     async function reverseJournal(id: number) {
-        const reason = window.prompt("Reason for reversing this journal?");
-        if (!reason?.trim()) return;
+        let reason = "";
+        const confirmed = await confirm({
+            title: "Reverse this journal?",
+            message: "A reversing journal entry will be created and this action will be recorded in the audit trail.",
+            confirmLabel: "Reverse journal",
+            variant: "danger",
+            input: { label: "Reason for reversal", placeholder: "Explain why this journal is being reversed", required: true },
+            onConfirmInput: (value) => { reason = value; },
+        });
+        if (!confirmed || !reason) return;
         try {
             await accountingApi.reverseJournal(id, { reason: reason.trim() });
             await refresh();
@@ -465,7 +475,7 @@ function Cell({
 function Stat({ label, value }: { label: string; value: string }) {
     return (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 {label}
             </p>
             <p className="mt-2 text-2xl font-bold text-slate-900">{value}</p>

@@ -517,7 +517,7 @@ export default function Products() {
                                                                     className="h-12 w-12 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 object-cover transition hover:opacity-80"
                                                                 />
                                                             ) : (
-                                                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs font-bold text-slate-400">
+                                                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs font-bold text-slate-500">
                                                                     {product.name
                                                                         .trim()
                                                                         .charAt(0)

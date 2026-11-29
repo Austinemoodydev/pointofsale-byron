@@ -1,8 +1,39 @@
-const kes = new Intl.NumberFormat("en-KE", {
-    style: "currency",
-    currency: "KES",
-});
+export type MoneyOptions = {
+    precision?: "whole" | "two";
+};
 
-export function money(value: number | string) {
-    return kes.format(Number(value) || 0);
+const kesFormatters: Record<NonNullable<MoneyOptions["precision"]>, Intl.NumberFormat> = {
+    whole: new Intl.NumberFormat("en-KE", {
+        style: "currency",
+        currency: "KES",
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+    }),
+    two: new Intl.NumberFormat("en-KE", {
+        style: "currency",
+        currency: "KES",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }),
+};
+
+export function money(value: number | string | null | undefined, options: MoneyOptions = {}) {
+    const amount = Number(value);
+    return kesFormatters[options.precision ?? "two"].format(Number.isFinite(amount) ? amount : 0);
+}
+
+export function humanRole(role?: string | null) {
+    if (!role) return "User";
+    return role
+        .split("_")
+        .filter(Boolean)
+        .map((word, index) => index === 0
+            ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+            : word.toLowerCase())
+        .join(" ");
+}
+
+export function percentChange(current: number, previous: number): number | null {
+    if (!Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) return null;
+    return ((current - previous) / Math.abs(previous)) * 100;
 }

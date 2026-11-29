@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 
 import { api } from "../lib/api";
+import { useConfirm } from "../components/ui/ConfirmDialog";
 type Tab =
   | "dashboard"
   | "employees"
@@ -270,6 +271,7 @@ function EmptyState({ text }: { text: string }) {
 }
 
 export default function HRPage() {
+  const confirm = useConfirm();
   const [tab, setTab] = useState<Tab>("dashboard");
 
   const [loading, setLoading] = useState(true);
@@ -708,6 +710,18 @@ export default function HRPage() {
     payroll: Payroll,
     action: "calculate" | "approve" | "mark-paid" | "lock" | "reverse",
   ) {
+    let reversalReason = "";
+    if (action === "reverse") {
+      const confirmed = await confirm({
+        title: `Reverse payroll ${payroll.name}?`,
+        message: "A payroll reversal will create an accounting adjustment and be recorded in the audit trail.",
+        confirmLabel: "Reverse payroll",
+        variant: "danger",
+        input: { label: "Reason for reversal", placeholder: "Explain why this payroll is being reversed", required: true },
+        onConfirmInput: (value) => { reversalReason = value; },
+      });
+      if (!confirmed || !reversalReason) return;
+    }
     setWorking(true);
     setError("");
     setSuccess("");
@@ -717,7 +731,7 @@ export default function HRPage() {
         `/payroll/${payroll.id}/${action}/`,
         {
           method: "POST",
-          body: JSON.stringify(action === "reverse" ? { reason: window.prompt("Reason for reversing this payroll?") || "" } : {}),
+          body: JSON.stringify(action === "reverse" ? { reason: reversalReason } : {}),
         },
       );
 

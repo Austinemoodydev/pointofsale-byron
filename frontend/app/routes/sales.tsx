@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import AppLayout from "../components/layout/AppLayout";
+import { useConfirm } from "../components/ui/ConfirmDialog";
+import { useToast } from "../components/ui/Toast";
 import { useAuth } from "../context/AuthContext";
 import api, {
   posSalesApi,
@@ -24,6 +26,8 @@ import api, {
 
 export default function Sales() {
   const { user } = useAuth();
+  const confirm = useConfirm();
+  const toast = useToast();
   const [sales, setSales] = useState<Sale[]>([]);
   const [salespersonPerformance, setSalespersonPerformance] = useState<
     SalespersonPerformance[]
@@ -156,11 +160,7 @@ export default function Sales() {
   }
 
   async function handleCancelSale(sale: Sale) {
-    if (
-      !window.confirm(
-        `Cancel sale ${sale.sale_number}? Stock and customer credit will be reversed.`,
-      )
-    )
+    if (!await confirm({ title: `Cancel sale ${sale.sale_number}?`, message: "Stock and customer credit will be reversed, and the cancellation will be recorded in the audit trail.", confirmLabel: "Cancel sale", variant: "danger" }))
       return;
     try {
       setIsCancelling(true);
@@ -200,11 +200,11 @@ export default function Sales() {
       }))
       .filter((item) => Number(item.quantity) > 0);
     if (!items.length) {
-      window.alert("Select at least one item.");
+      toast.error("Select at least one item before creating the return.");
       return;
     }
     if (!returnReason.trim()) {
-      window.alert("Enter a return reason.");
+      toast.error("Enter a return reason before creating the return.");
       return;
     }
 
@@ -279,7 +279,7 @@ export default function Sales() {
   async function submitReturnRejection() {
     if (!rejectingReturn) return;
     if (!returnRejectionReason.trim()) {
-      window.alert("Enter a rejection reason.");
+      toast.error("Enter a rejection reason before submitting the decision.");
       return;
     }
     try {
@@ -674,15 +674,11 @@ export default function Sales() {
 
       const difference = Number(closing.cash_difference);
       if (difference === 0) {
-        window.alert("Shift closed. Cash balanced.");
+        toast.success("Shift closed. Cash balanced.");
       } else if (difference > 0) {
-        window.alert(
-          `Shift closed. Cash over by ${formatMoney(closing.cash_difference)}`,
-        );
+        toast.info(`Shift closed. Cash over by ${formatMoney(closing.cash_difference)}.`);
       } else {
-        window.alert(
-          `Shift closed. Cash short by ${formatMoney(Math.abs(difference).toString())}`,
-        );
+        toast.info(`Shift closed. Cash short by ${formatMoney(Math.abs(difference).toString())}.`);
       }
     } catch (closingError: any) {
       setError(
@@ -735,7 +731,7 @@ export default function Sales() {
         branchClosing.date,
         "Daily branch closing verified.",
       );
-      window.alert("Business day closed successfully.");
+      toast.success("Business day closed successfully.");
       const [closing, day, timeline] = await Promise.all([
         salesApi.branchDailyClosing(branchClosing.date),
         salesApi.branchBusinessDayStatus(branchClosing.date),
@@ -757,11 +753,11 @@ export default function Sales() {
   async function submitReopenDay() {
     if (!branchClosing) return;
     if (!reopenReason.trim()) {
-      window.alert("Enter a reopen reason.");
+      toast.error("Enter a reopen reason before reopening the business day.");
       return;
     }
     if (!confirmReopen) {
-      window.alert("Confirm the reopen warning first.");
+      toast.error("Confirm the reopen warning before continuing.");
       return;
     }
     try {
@@ -1890,7 +1886,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setRejectingClosing(null)}
-                className="text-2xl text-slate-400"
+                className="text-2xl text-slate-500"
               >
                 ×
               </button>
@@ -1943,7 +1939,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setShowClosingModal(false)}
-                className="text-2xl text-slate-400"
+                className="text-2xl text-slate-500"
               >
                 ×
               </button>
@@ -2013,7 +2009,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setSelectedSale(null)}
-                className="text-2xl text-slate-400 hover:text-slate-700"
+                className="text-2xl text-slate-500 hover:text-slate-700"
               >
                 ×
               </button>
@@ -2109,7 +2105,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setReturnSale(null)}
-                className="text-2xl text-slate-400"
+                className="text-2xl text-slate-500"
               >
                 ×
               </button>
@@ -2192,7 +2188,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setSettlementTarget(null)}
-                className="text-2xl text-slate-400"
+                className="text-2xl text-slate-500"
               >
                 ×
               </button>
@@ -2292,7 +2288,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setRefundTarget(null)}
-                className="text-2xl text-slate-400"
+                className="text-2xl text-slate-500"
               >
                 ×
               </button>
@@ -2378,7 +2374,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setRejectingReturn(null)}
-                className="text-2xl text-slate-400"
+                className="text-2xl text-slate-500"
               >
                 ×
               </button>
@@ -2426,7 +2422,7 @@ export default function Sales() {
               <button
                 type="button"
                 onClick={() => setExchangeTarget(null)}
-                className="text-2xl text-slate-400"
+                className="text-2xl text-slate-500"
               >
                 ×
               </button>

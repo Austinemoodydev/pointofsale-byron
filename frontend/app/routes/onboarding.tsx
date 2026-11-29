@@ -1,4 +1,4 @@
-﻿import {
+import {
     useEffect,
     useMemo,
     useState,
@@ -687,7 +687,7 @@ export default function Onboarding() {
                         </div>
 
                         <div className="mt-5 border-t pt-4">
-                            <p className="px-2 text-xs font-bold uppercase tracking-wide text-slate-400">
+                            <p className="px-2 text-xs font-bold uppercase tracking-wide text-slate-500">
                                 Required
                                 before finish
                             </p>
@@ -727,7 +727,7 @@ export default function Onboarding() {
                                                         }
                                                     </p>
 
-                                                    <p className="text-xs text-slate-400">
+                                                    <p className="text-xs text-slate-500">
                                                         {
                                                             item.detail
                                                         }
@@ -1668,7 +1668,7 @@ export default function Onboarding() {
                         </div>
 
 
-                        <p className="mt-5 text-center text-xs text-slate-400">
+                        <p className="mt-5 text-center text-xs text-slate-500">
                             Signed in
                             as{" "}
                             {user?.first_name ||
@@ -1748,7 +1748,7 @@ function StatusCard({
 
                         {optional &&
                             !ready && (
-                                <span className="ml-2 text-xs font-normal text-slate-400">
+                                <span className="ml-2 text-xs font-normal text-slate-500">
                                     Optional
                                 </span>
                             )}

@@ -20,6 +20,7 @@ import {
 } from "../../lib/api";
 
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../ui/Toast";
 
 type Tab =
     | "overview"
@@ -164,6 +165,7 @@ export default function CustomerCRMWorkspace({
     customer,
 }: Props) {
     const { user } = useAuth();
+    const toast = useToast();
 
     const role = user?.role || "";
 
@@ -406,7 +408,7 @@ export default function CustomerCRMWorkspace({
             if (communicationChannel === "whatsapp" && customer.phone) window.open(`https://wa.me/${customer.phone.replace(/\D/g, "")}?text=${encodeURIComponent(communicationMessage.trim())}`, "_blank", "noopener,noreferrer");
             setCommunicationSubject(""); setCommunicationMessage("");
             await refreshOverview();
-            if (result.status === "sent") window.alert("Email sent and recorded in the customer timeline.");
+            if (result.status === "sent") toast.success("Email sent and recorded in the customer timeline.");
         } catch (failure: any) { setActionError(errorMessage(failure, "Unable to send or record communication.")); }
         finally { setSendingCommunication(false); }
     }

@@ -3,8 +3,15 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
   --color-brand-600: #2563eb;
   --color-brand-700: #1d4ed8;
+  --color-brand-800: #1e40af;
+  --color-brand-900: #1e3a8a;
   --radius-card: 12px;
 }
 
@@ -88,7 +95,7 @@ select:disabled {
   display: block;
   margin-top: 2px;
   color: #9ca3af;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .sidebar-nav {
@@ -100,7 +107,7 @@ select:disabled {
 .nav-section-title {
   padding: 0 12px 10px;
   color: #6b7280;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -157,7 +164,7 @@ select:disabled {
 .business-info span,
 .user-info span {
   color: #9ca3af;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .user-info {
@@ -239,7 +246,7 @@ select:disabled {
 
 .search-shortcut {
   color: #9ca3af;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -297,7 +304,7 @@ select:disabled {
 .branch-details small,
 .profile-details small {
   color: #9ca3af;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .dropdown-arrow {
@@ -324,7 +331,7 @@ select:disabled {
   border-radius: 999px;
   background: #dc2626;
   color: #ffffff;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -379,7 +386,7 @@ select:disabled {
 
 .dropdown-header span {
   color: #2563eb;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .notification-item {
@@ -397,7 +404,7 @@ select:disabled {
 
 .notification-item span {
   color: #6b7280;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .view-all-button {
@@ -567,7 +574,7 @@ select:disabled {
   align-items: center;
   gap: 6px 14px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .legal-links a:hover {
@@ -1248,7 +1255,7 @@ select {
 .nav-section-title {
   padding: 0 10px 8px;
   color: var(--text-subtle);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.1em;
 }
@@ -1433,13 +1440,13 @@ body {
 }
 
 .sidebar-brand h1 { font-size: 16px; letter-spacing: -.02em; }
-.sidebar-brand span { font-size: 11px; }
+.sidebar-brand span { font-size: 12px; }
 .sidebar-nav { padding: 20px 14px; }
 .nav-section + .nav-section { margin-top: 22px; }
 
 .nav-section-title {
   padding-left: 11px;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: .09em;
 }
 
@@ -1517,7 +1524,7 @@ body {
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 
 :focus-visible {
-  outline: 3px solid rgba(49,87,200,.35);
+  outline: 3px solid var(--color-brand-600);
   outline-offset: 2px;
 }
 

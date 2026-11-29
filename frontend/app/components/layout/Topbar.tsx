@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
+import { humanRole } from "../../lib/format";
 import { businessSettingsApi, paymentSettlementApi, reportApi } from "../../lib/api";
 import { PWAInstallButton } from "../pwa/PWAInstallButton";
 
@@ -36,7 +37,13 @@ export default function Topbar({
     const [profileOpen, setProfileOpen] =
         useState(false);
     const [pageSearch, setPageSearch] = useState("");
+    const [highlightedPage, setHighlightedPage] = useState(0);
     const searchRef = useRef<HTMLInputElement>(null);
+    const searchContainerRef = useRef<HTMLDivElement>(null);
+    const notificationsRef = useRef<HTMLDivElement>(null);
+    const profileRef = useRef<HTMLDivElement>(null);
+    const notificationsTriggerRef = useRef<HTMLButtonElement>(null);
+    const profileTriggerRef = useRef<HTMLButtonElement>(null);
     const [branchName, setBranchName] = useState("Current Branch");
     const [alerts, setAlerts] = useState<{ title: string; detail: string; path: string }[]>([]);
 
@@ -72,30 +79,27 @@ export default function Topbar({
         user?.username ||
         "User";
 
-    const role =
-        user?.role
-            ? user.role.charAt(0).toUpperCase() +
-            user.role.slice(1)
-            : "User";
+    const role = humanRole(user?.role);
 
     const avatarLetter =
         displayName.charAt(0).toUpperCase();
 
     const quickPages = [
-        { label: "Dashboard", path: "/" },
-        { label: "Point of sale", path: "/pos" },
-        { label: "Sales and receipts", path: "/sales" },
-        { label: "Products", path: "/products" },
-        { label: "Inventory", path: "/inventory" },
-        { label: "Purchases and suppliers", path: "/suppliers" },
-        { label: "Customers", path: "/customers" },
-        { label: "Money and accounting", path: "/money" },
-        { label: "Reports", path: "/reports" },
-        { label: "Staff", path: "/staff" },
-        { label: "Settings", path: "/settings" },
+        { label: "Dashboard", path: "/", roles: ["owner", "admin", "manager", "accountant"] },
+        { label: "Point of sale", path: "/pos", roles: ["owner", "admin", "manager", "cashier", "salesperson"] },
+        { label: "Sales and receipts", path: "/sales", roles: ["owner", "admin", "manager", "cashier", "salesperson"] },
+        { label: "Products", path: "/products", roles: ["owner", "admin", "manager", "stock_keeper"] },
+        { label: "Inventory", path: "/inventory", roles: ["owner", "admin", "manager", "stock_keeper"] },
+        { label: "Purchases and suppliers", path: "/suppliers", roles: ["owner", "admin", "manager", "stock_keeper", "accountant"] },
+        { label: "Customers", path: "/customers", roles: ["owner", "admin", "manager", "cashier", "salesperson", "accountant"] },
+        { label: "Money and accounting", path: "/money", roles: ["owner", "admin", "manager", "accountant"] },
+        { label: "Reports", path: "/reports", roles: ["owner", "admin", "manager", "accountant"] },
+        { label: "Staff", path: "/staff", roles: ["owner", "admin", "manager"] },
+        { label: "Settings", path: "/settings", roles: ["owner", "admin", "manager"] },
+        ...(user?.is_superuser ? [{ label: "Control Plane", path: "/platform", roles: [user.role] }] : []),
     ];
     const matchingPages = pageSearch.trim()
-        ? quickPages.filter((page) => page.label.toLowerCase().includes(pageSearch.trim().toLowerCase())).slice(0, 5)
+        ? quickPages.filter((page) => page.roles.includes(user?.role || "") && page.label.toLowerCase().includes(pageSearch.trim().toLowerCase())).slice(0, 5)
         : [];
 
     useEffect(() => {
@@ -104,11 +108,32 @@ export default function Topbar({
                 event.preventDefault();
                 searchRef.current?.focus();
             }
-            if (event.key === "Escape") setPageSearch("");
+            if (event.key === "Escape") {
+                if (notificationsOpen) {
+                    setNotificationsOpen(false);
+                    notificationsTriggerRef.current?.focus();
+                } else if (profileOpen) {
+                    setProfileOpen(false);
+                    profileTriggerRef.current?.focus();
+                }
+                setPageSearch("");
+            }
         };
         window.addEventListener("keydown", focusSearch);
         return () => window.removeEventListener("keydown", focusSearch);
-    }, []);
+    }, [notificationsOpen, profileOpen]);
+
+    useEffect(() => {
+        if (!notificationsOpen && !profileOpen && !pageSearch) return;
+        const closeOutside = (event: MouseEvent) => {
+            const target = event.target as Node;
+            if (notificationsOpen && !notificationsRef.current?.contains(target)) setNotificationsOpen(false);
+            if (profileOpen && !profileRef.current?.contains(target)) setProfileOpen(false);
+            if (pageSearch && !searchContainerRef.current?.contains(target)) setPageSearch("");
+        };
+        document.addEventListener("mousedown", closeOutside);
+        return () => document.removeEventListener("mousedown", closeOutside);
+    }, [notificationsOpen, profileOpen, pageSearch]);
 
     return (
         <header className="topbar">
@@ -124,16 +149,22 @@ export default function Topbar({
                     <Menu size={20} />
                 </button>
 
-                <div className="topbar-search">
+                <div className="topbar-search" ref={searchContainerRef}>
                     <Search className="search-icon" size={18} />
                     <input
                         ref={searchRef}
                         type="search"
                         value={pageSearch}
-                        onChange={(event) => setPageSearch(event.target.value)}
+                        onChange={(event) => { setPageSearch(event.target.value); setHighlightedPage(0); }}
                         onKeyDown={(event) => {
-                            if (event.key === "Enter" && matchingPages[0]) {
-                                navigate(matchingPages[0].path);
+                            if (event.key === "ArrowDown" && matchingPages.length) {
+                                event.preventDefault();
+                                setHighlightedPage((current) => (current + 1) % matchingPages.length);
+                            } else if (event.key === "ArrowUp" && matchingPages.length) {
+                                event.preventDefault();
+                                setHighlightedPage((current) => (current - 1 + matchingPages.length) % matchingPages.length);
+                            } else if (event.key === "Enter" && matchingPages[highlightedPage]) {
+                                navigate(matchingPages[highlightedPage].path);
                                 setPageSearch("");
                             }
                         }}
@@ -144,7 +175,7 @@ export default function Topbar({
                     />
                     <span className="search-shortcut">Ctrl K</span>
                     {matchingPages.length > 0 && <div className="quick-page-results" id="quick-page-results" role="listbox" aria-label="Matching pages">
-                        {matchingPages.map((page) => <button key={page.path} type="button" role="option" aria-selected="false" onClick={() => { navigate(page.path); setPageSearch(""); }}>{page.label}</button>)}
+                        {matchingPages.map((page, index) => <button key={page.path} type="button" role="option" aria-selected={index === highlightedPage} className={index === highlightedPage ? "bg-brand-50 text-brand-700" : ""} onMouseEnter={() => setHighlightedPage(index)} onClick={() => { navigate(page.path); setPageSearch(""); }}>{page.label}</button>)}
                     </div>}
                 </div>
             </div>
@@ -152,10 +183,7 @@ export default function Topbar({
             <div className="topbar-actions">
                 <PWAInstallButton />
 
-                <button
-                    type="button"
-                    className="branch-selector"
-                >
+                <div className="branch-selector" aria-label={`Current branch: ${branchName}`}>
                     <span className="branch-icon">
                         <Building2 size={16} />
                     </span>
@@ -167,21 +195,17 @@ export default function Topbar({
                         </small>
                     </span>
 
-                    <span className="dropdown-arrow">
-                        <ChevronDown size={14} />
-                    </span>
-                </button>
+                </div>
 
-                <div className="topbar-dropdown">
+                <div className="topbar-dropdown" ref={notificationsRef}>
                     <button
+                        ref={notificationsTriggerRef}
                         type="button"
                         className="topbar-icon-button notification-button"
                         aria-label="Notifications"
-                        onClick={() =>
-                            setNotificationsOpen(
-                                (current) => !current,
-                            )
-                        }
+                        aria-expanded={notificationsOpen}
+                        aria-haspopup="menu"
+                        onClick={() => { setProfileOpen(false); setNotificationsOpen((current) => !current); }}
                     >
                         <Bell size={18} />
 
@@ -189,7 +213,7 @@ export default function Topbar({
                     </button>
 
                     {notificationsOpen && (
-                        <div className="dropdown-panel notification-panel">
+                        <div className="dropdown-panel notification-panel" role="menu" aria-label="Notifications">
                             <div className="dropdown-header">
                                 <strong>
                                     Notifications
@@ -201,27 +225,26 @@ export default function Topbar({
                             </div>
 
                             {alerts.map((alert) => (
-                                <button key={alert.title} type="button" className="notification-item w-full text-left" onClick={() => { setNotificationsOpen(false); navigate(alert.path); }}>
+                                <button key={alert.title} type="button" role="menuitem" className="notification-item w-full text-left" onClick={() => { setNotificationsOpen(false); navigate(alert.path); }}>
                                     <strong>{alert.title}</strong>
                                     <span>{alert.detail}</span>
                                 </button>
                             ))}
                             {alerts.length === 0 && <div className="notification-item"><strong>All caught up</strong><span>No operational alerts require attention.</span></div>}
-                            <button type="button" className="view-all-button" onClick={() => { setNotificationsOpen(false); navigate("/"); }}>Open command centre</button>
+                            <button type="button" role="menuitem" className="view-all-button" onClick={() => { setNotificationsOpen(false); navigate("/"); }}>Open dashboard</button>
                         </div>
                     )}
                 </div>
 
-                <div className="topbar-dropdown">
+                <div className="topbar-dropdown" ref={profileRef}>
                     <button
+                        ref={profileTriggerRef}
                         type="button"
                         className="profile-button"
-                        onClick={() =>
-                            setProfileOpen(
-                                (current) => !current,
-                            )
-                        }
+                        onClick={() => { setNotificationsOpen(false); setProfileOpen((current) => !current); }}
                         aria-label="Open profile menu"
+                        aria-expanded={profileOpen}
+                        aria-haspopup="menu"
                     >
                         <span className="profile-avatar">
                             {avatarLetter}
@@ -243,14 +266,15 @@ export default function Topbar({
                     </button>
 
                     {profileOpen && (
-                        <div className="dropdown-panel profile-panel">
-                            <button type="button" onClick={() => { setProfileOpen(false); navigate("/settings"); }}>
+                        <div className="dropdown-panel profile-panel" role="menu" aria-label="Profile options">
+                            <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); navigate("/settings"); }}>
                                 <Settings size={15} />
                                 Settings
                             </button>
 
                             <button
                                 type="button"
+                                role="menuitem"
                                 onClick={handleLogout}
                             >
                                 <LogOut size={15} />
