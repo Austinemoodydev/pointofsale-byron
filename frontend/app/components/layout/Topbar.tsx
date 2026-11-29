@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
     Bell,
@@ -8,7 +8,6 @@ import {
     Menu,
     Search,
     Settings,
-    UserRound,
 } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
@@ -17,10 +16,12 @@ import { PWAInstallButton } from "../pwa/PWAInstallButton";
 
 type TopbarProps = {
     onMenuClick?: () => void;
+    menuExpanded?: boolean;
 };
 
 export default function Topbar({
     onMenuClick,
+    menuExpanded = false,
 }: TopbarProps) {
     const navigate = useNavigate();
 
@@ -34,6 +35,8 @@ export default function Topbar({
 
     const [profileOpen, setProfileOpen] =
         useState(false);
+    const [pageSearch, setPageSearch] = useState("");
+    const searchRef = useRef<HTMLInputElement>(null);
     const [branchName, setBranchName] = useState("Current Branch");
     const [alerts, setAlerts] = useState<{ title: string; detail: string; path: string }[]>([]);
 
@@ -78,6 +81,35 @@ export default function Topbar({
     const avatarLetter =
         displayName.charAt(0).toUpperCase();
 
+    const quickPages = [
+        { label: "Dashboard", path: "/" },
+        { label: "Point of sale", path: "/pos" },
+        { label: "Sales and receipts", path: "/sales" },
+        { label: "Products", path: "/products" },
+        { label: "Inventory", path: "/inventory" },
+        { label: "Purchases and suppliers", path: "/suppliers" },
+        { label: "Customers", path: "/customers" },
+        { label: "Money and accounting", path: "/money" },
+        { label: "Reports", path: "/reports" },
+        { label: "Staff", path: "/staff" },
+        { label: "Settings", path: "/settings" },
+    ];
+    const matchingPages = pageSearch.trim()
+        ? quickPages.filter((page) => page.label.toLowerCase().includes(pageSearch.trim().toLowerCase())).slice(0, 5)
+        : [];
+
+    useEffect(() => {
+        const focusSearch = (event: KeyboardEvent) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+                event.preventDefault();
+                searchRef.current?.focus();
+            }
+            if (event.key === "Escape") setPageSearch("");
+        };
+        window.addEventListener("keydown", focusSearch);
+        return () => window.removeEventListener("keydown", focusSearch);
+    }, []);
+
     return (
         <header className="topbar">
             <div className="topbar-left">
@@ -86,22 +118,34 @@ export default function Topbar({
                     className="mobile-menu-button"
                     onClick={onMenuClick}
                     aria-label="Open navigation"
+                    aria-expanded={menuExpanded}
+                    aria-controls="primary-navigation"
                 >
                     <Menu size={20} />
                 </button>
 
                 <div className="topbar-search">
                     <Search className="search-icon" size={18} />
-
                     <input
+                        ref={searchRef}
                         type="search"
-                        placeholder="Search products, sales, customers..."
-                        aria-label="Global search"
+                        value={pageSearch}
+                        onChange={(event) => setPageSearch(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter" && matchingPages[0]) {
+                                navigate(matchingPages[0].path);
+                                setPageSearch("");
+                            }
+                        }}
+                        placeholder="Find a page..."
+                        aria-label="Find a page"
+                        aria-expanded={matchingPages.length > 0}
+                        aria-controls="quick-page-results"
                     />
-
-                    <span className="search-shortcut">
-                        Ctrl K
-                    </span>
+                    <span className="search-shortcut">Ctrl K</span>
+                    {matchingPages.length > 0 && <div className="quick-page-results" id="quick-page-results" role="listbox" aria-label="Matching pages">
+                        {matchingPages.map((page) => <button key={page.path} type="button" role="option" aria-selected="false" onClick={() => { navigate(page.path); setPageSearch(""); }}>{page.label}</button>)}
+                    </div>}
                 </div>
             </div>
 
@@ -200,12 +244,7 @@ export default function Topbar({
 
                     {profileOpen && (
                         <div className="dropdown-panel profile-panel">
-                            <button type="button">
-                                <UserRound size={15} />
-                                Profile
-                            </button>
-
-                            <button type="button">
+                            <button type="button" onClick={() => { setProfileOpen(false); navigate("/settings"); }}>
                                 <Settings size={15} />
                                 Settings
                             </button>

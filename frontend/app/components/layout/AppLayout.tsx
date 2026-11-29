@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 
@@ -9,9 +9,18 @@ type AppLayoutProps = {
 export default function AppLayout({ children }: AppLayoutProps) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
 
+    useEffect(() => {
+        if (!sidebarOpen) return;
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setSidebarOpen(false);
+        };
+        window.addEventListener("keydown", closeOnEscape);
+        return () => window.removeEventListener("keydown", closeOnEscape);
+    }, [sidebarOpen]);
+
     return (
         <div className="app-shell">
-            <Sidebar open={sidebarOpen} />
+            <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
 
             {sidebarOpen && (
                 <button
@@ -23,7 +32,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
             )}
 
             <div className="app-main">
-                <Topbar onMenuClick={() => setSidebarOpen(true)} />
+                <Topbar onMenuClick={() => setSidebarOpen(true)} menuExpanded={sidebarOpen} />
 
                 <main className="app-content">
                     {children}

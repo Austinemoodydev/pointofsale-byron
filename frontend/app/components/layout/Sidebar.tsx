@@ -180,6 +180,7 @@ const navigationGroups = [
 
 type SidebarProps = {
     open?: boolean;
+    onNavigate?: () => void;
 };
 
 function humanRole(role?: string) {
@@ -197,6 +198,7 @@ function humanRole(role?: string) {
 
 export default function Sidebar({
     open = false,
+    onNavigate,
 }: SidebarProps) {
     const { user } = useAuth();
 
@@ -234,8 +236,8 @@ export default function Sidebar({
                 </div>
             </div>
 
-            <nav className="sidebar-nav">
-                {user?.is_superuser && <div className="nav-section"><div className="nav-section-title">Platform</div><NavLink to="/platform" className={({isActive}) => `sidebar-link ${isActive ? "active" : ""}`}><ShieldCheck className="sidebar-link-icon" aria-hidden="true"/><span>Control Plane</span></NavLink></div>}
+            <nav className="sidebar-nav" id="primary-navigation" aria-label="Main navigation">
+                {user?.is_superuser && <div className="nav-section"><div className="nav-section-title">Platform</div><NavLink to="/platform" onClick={onNavigate} className={({isActive}) => `sidebar-link ${isActive ? "active" : ""}`}><ShieldCheck className="sidebar-link-icon" aria-hidden="true"/><span>Control Plane</span></NavLink></div>}
                 {navigationGroups.map((group) => {
                     const items = visibleNavigation.filter((item) =>
                         group.paths.some((path) => path === item.path),
@@ -257,6 +259,7 @@ export default function Sidebar({
                                         key={item.path}
                                         to={item.path}
                                         end={item.path === "/"}
+                                        onClick={onNavigate}
                                         className={({ isActive }) =>
                                             `sidebar-link ${isActive ? "active" : ""}`
                                         }
