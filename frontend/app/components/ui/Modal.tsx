@@ -13,6 +13,11 @@ type ModalProps = {
 };
 
 const focusableSelector = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+const openModalStack: symbol[] = [];
+
+export function hasOpenModal() {
+    return openModalStack.length > 0;
+}
 
 export function Modal({ open, onClose, title, description, children, className = "", closeOnOverlay = true, showCloseButton = true }: ModalProps) {
     const dialogRef = useRef<HTMLDivElement>(null);
@@ -20,9 +25,12 @@ export function Modal({ open, onClose, title, description, children, className =
     onCloseRef.current = onClose;
     const titleId = useId();
     const descriptionId = useId();
+    const modalId = useRef(Symbol("dukaos-modal"));
 
     useEffect(() => {
         if (!open) return;
+        const id = modalId.current;
+        openModalStack.push(id);
         const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = "hidden";
@@ -32,6 +40,7 @@ export function Modal({ open, onClose, title, description, children, className =
 
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === "Escape") {
+                if (openModalStack.at(-1) !== id) return;
                 event.preventDefault();
                 onCloseRef.current();
                 return;
@@ -57,6 +66,8 @@ export function Modal({ open, onClose, title, description, children, className =
         document.addEventListener("keydown", onKeyDown);
         return () => {
             document.removeEventListener("keydown", onKeyDown);
+            const index = openModalStack.lastIndexOf(id);
+            if (index >= 0) openModalStack.splice(index, 1);
             document.body.style.overflow = previousOverflow;
             previousFocus?.focus();
         };

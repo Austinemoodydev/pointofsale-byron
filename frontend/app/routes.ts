@@ -44,6 +44,7 @@ export default [
     route("inventory/operations", "routes/inventory-operations.tsx"),
     route("pos", "routes/pos.tsx"),
     route("sales", "routes/sales.tsx"),
+    route("promotions", "routes/promotions.tsx"),
     route("suppliers", "routes/suppliers.tsx"),
     route("customers", "routes/customers.tsx"),
     route("money", "routes/money.tsx"),

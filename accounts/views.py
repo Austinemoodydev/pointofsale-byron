@@ -101,6 +101,7 @@ class CurrentUserView(APIView):
     def get(self, request):
         user = request.user
         policy = get_discount_policy(user)
+        access_profile = UserAccessProfile.objects.filter(user=user).only("permissions").first()
 
         return Response({
             "id": user.id,
@@ -115,6 +116,7 @@ class CurrentUserView(APIView):
             "can_apply_discount": policy["allowed"],
             "discount_unlimited": policy["unlimited"],
             "max_discount_percentage": str(policy["max_percentage"]),
+            "permissions": access_profile.permissions if access_profile else {},
             "onboarding_completed": (
                 getattr(getattr(user, "business", None), "settings", None).onboarding_completed
                 if user.business_id and hasattr(user.business, "settings")
@@ -270,6 +272,7 @@ class StaffListCreateAPIView(APIView):
 PERMISSION_CATALOGUE = [
     {"key": "pos.sell", "label": "Process sales", "group": "Sales"},
     {"key": "pos.discount", "label": "Apply discounts", "group": "Sales"},
+    {"key": "offers.manage", "label": "Create and manage promotions", "group": "Sales"},
     {"key": "sales.refund", "label": "Approve returns and refunds", "group": "Sales"},
     {"key": "inventory.view", "label": "View inventory", "group": "Inventory"},
     {"key": "inventory.adjust", "label": "Adjust stock", "group": "Inventory"},

@@ -6,15 +6,15 @@ import {
     useDeferredValue,
     type FormEvent,
 } from "react";
-import { CircleCheck, Package, ShoppingCart } from "lucide-react";
+import { CircleCheck, Package, ShoppingCart, Star } from "lucide-react";
 
 import AppLayout from "../components/layout/AppLayout";
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
-import { Modal } from "../components/ui/Modal";
+import { hasOpenModal, Modal } from "../components/ui/Modal";
 import { useAuth } from "../context/AuthContext";
 import { getLabels } from "../lib/businessPresets";
-import { money } from "../lib/format";
+import { money, normaliseKenyanPhone } from "../lib/format";
 import { cacheProducts, clearOfflineCart, getCachedProducts, getOfflineCart, getOfflineSales, queueOfflineSale, saveOfflineCart, updateOfflineSale, type OfflineQueuedSale } from "../lib/offline-db";
 import { useOnlineStatus } from "../hooks/use-online-status";
 import {
@@ -27,6 +27,8 @@ import {
     posSalesApi,
     productApi,
     productVariantApi,
+    promotionApi,
+    unitApi,
     salesApi,
     type BulkStockResponse,
     type BusinessConfiguration,
@@ -36,6 +38,7 @@ import {
     type CustomerQuotation,
     type LoyaltyProgramSettings,
     type Product,
+    type Promotion,
     type ProductLookupResult,
     type ProductVariant,
     type POSPaymentInput,
@@ -51,7 +54,10 @@ import {
     type POSOfflineProduct,
     type SaleReceiptPrintLog,
     type OfflineSaleSyncReview,
+    type CreateProductPayload,
+    type MpesaConfiguration,
 } from "../lib/api";
+import { cashierStrings, type CashierLanguage } from "../lib/strings";
 
 interface CartItem {
     key: string;
@@ -63,6 +69,8 @@ interface CartItem {
     discountValue: number;
     priceOverrideReason?: string;
     priceOverrideApproval?: SalePriceOverrideApproval | null;
+    promotionId?: number;
+    promotionName?: string;
 }
 
 function roundMoney(value: number) {
@@ -82,6 +90,7 @@ export default function POS() {
     const [result, setResult] =
         useState<ProductLookupResult | null>(null);
     const [cart, setCart] = useState<CartItem[]>([]);
+    const [activePromotions, setActivePromotions] = useState<Promotion[]>([]);
     const [selectedCartIndex, setSelectedCartIndex] = useState(0);
     const [editingQuantityKey, setEditingQuantityKey] = useState<string | null>(null);
     const [error, setError] = useState("");
@@ -96,6 +105,28 @@ export default function POS() {
     const [cashReceived, setCashReceived] = useState("");
     const [mpesaPhone, setMpesaPhone] = useState("");
     const [mpesaStatus, setMpesaStatus] = useState("");
+    const [mpesaPaymentState, setMpesaPaymentState] = useState<"idle" | "waiting" | "success" | "failed" | "timed_out">("idle");
+    const [mpesaCheckoutRequestId, setMpesaCheckoutRequestId] = useState("");
+    const [mpesaPendingSaleId, setMpesaPendingSaleId] = useState<number | null>(null);
+    const [mpesaStatusChecking, setMpesaStatusChecking] = useState(false);
+    const [mpesaManualMode, setMpesaManualMode] = useState(false);
+    const [mpesaReference, setMpesaReference] = useState("");
+    const [mpesaConfigurations, setMpesaConfigurations] = useState<MpesaConfiguration[]>([]);
+    const [quickAddOpen, setQuickAddOpen] = useState(false);
+    const [quickAddCode, setQuickAddCode] = useState("");
+    const [quickAddName, setQuickAddName] = useState("");
+    const [quickAddPrice, setQuickAddPrice] = useState("");
+    const [quickAddStock, setQuickAddStock] = useState("1");
+    const [quickAddError, setQuickAddError] = useState("");
+    const [quickAddSaving, setQuickAddSaving] = useState(false);
+    const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
+    const [favoriteProducts, setFavoriteProducts] = useState<Product[]>([]);
+    const [language, setLanguage] = useState<CashierLanguage>(() => localStorage.getItem("dukaos-pos-language") === "sw" ? "sw" : "en");
+    const [helpOpen, setHelpOpen] = useState(false);
+    const [supportWhatsApp, setSupportWhatsApp] = useState(() => localStorage.getItem("dukaos-support-whatsapp") || import.meta.env.VITE_DUKAOS_SUPPORT_WHATSAPP || "");
+    const [coachStage, setCoachStage] = useState<number | null>(null);
+    const [coachDismissed, setCoachDismissed] = useState(false);
+    const t = cashierStrings[language];
     const [bankAmount, setBankAmount] = useState("");
     const [bankReference, setBankReference] = useState("");
     const [cardReference, setCardReference] = useState("");
@@ -240,8 +271,10 @@ export default function POS() {
     const [movementReference, setMovementReference] = useState("");
     const [isSavingMovement, setIsSavingMovement] = useState(false);
     const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
+    const [showShiftPanel, setShowShiftPanel] = useState(false);
     const [countedCash, setCountedCash] = useState("");
     const [closingNote, setClosingNote] = useState("");
+    const [closingSummary, setClosingSummary] = useState<CashierShift | null>(null);
     const [isClosingShift, setIsClosingShift] = useState(false);
     const [shiftHistory, setShiftHistory] = useState<CashierShift[]>([]);
     const [showShiftHistory, setShowShiftHistory] = useState(false);
@@ -263,6 +296,114 @@ export default function POS() {
     useEffect(() => {
         inputRef.current?.focus();
     }, []);
+
+    useEffect(() => {
+        if (!currentUser?.business_id) return;
+        const key = `dukaos-pos-favorites-${currentUser.business_id}`;
+        try {
+            setFavoriteIds(JSON.parse(localStorage.getItem(key) || "[]") as number[]);
+            setFavoriteProducts(JSON.parse(localStorage.getItem(`${key}-products`) || "[]") as Product[]);
+        } catch { setFavoriteIds([]); setFavoriteProducts([]); }
+    }, [currentUser?.business_id]);
+
+    useEffect(() => { localStorage.setItem("dukaos-pos-language", language); }, [language]);
+    useEffect(() => {
+        if (!currentUser?.id) return;
+        const seen = localStorage.getItem(`dukaos-pos-coachmarks-${currentUser.id}`) === "done";
+        setCoachDismissed(seen);
+        setCoachStage(seen ? null : 1);
+    }, [currentUser?.id]);
+    useEffect(() => {
+        if (coachDismissed) return;
+        if (completedSale) { setCoachStage(4); return; }
+        if (cart.length > 0) { setCoachStage(3); return; }
+        if (shiftOpen) setCoachStage((stage) => stage === null ? null : 2);
+    }, [shiftOpen, cart.length, completedSale, coachDismissed]);
+    useEffect(() => {
+        if (!posOnline) return;
+        void salesApi.getMpesaConfigurations().then(setMpesaConfigurations).catch(() => setMpesaConfigurations([]));
+    }, [posOnline, currentUser?.business_id]);
+
+    function setFavorite(product: Product) {
+        if (!currentUser?.business_id) return;
+        const key = `dukaos-pos-favorites-${currentUser.business_id}`;
+        setFavoriteIds((current) => {
+            const next = current.includes(product.id) ? current.filter((id) => id !== product.id) : [...current, product.id];
+            localStorage.setItem(key, JSON.stringify(next));
+            return next;
+        });
+        setFavoriteProducts((current) => {
+            const next = current.some((item) => item.id === product.id) ? current.filter((item) => item.id !== product.id) : [...current, product];
+            localStorage.setItem(`${key}-products`, JSON.stringify(next));
+            return next;
+        });
+    }
+
+    function finishCoachmarks() {
+        if (currentUser?.id) localStorage.setItem(`dukaos-pos-coachmarks-${currentUser.id}`, "done");
+        setCoachDismissed(true); setCoachStage(null);
+    }
+
+    async function checkMpesaAfterTimeout() {
+        if (!mpesaCheckoutRequestId || !mpesaPendingSaleId) return;
+        setMpesaStatusChecking(true);
+        try {
+            const result = await salesApi.mpesaSTKStatus(mpesaCheckoutRequestId);
+            if (result.status === "pending") { setMpesaPaymentState("timed_out"); setMpesaStatus("Still waiting for Safaricom. Check again before retrying; do not charge the customer twice."); return; }
+            if (result.status === "success") {
+                const sale = await posSalesApi.get(mpesaPendingSaleId);
+                if (sale.status === "completed") {
+                    setCompletedSale(sale); setShowCheckout(false); setCart([]); setSelectedCustomer(null); setMpesaPaymentState("success"); setMpesaStatus("Payment confirmed successfully."); setCheckoutError("");
+                    await loadCashierShift();
+                } else {
+                    setMpesaPaymentState("success"); setMpesaStatus("Safaricom confirmed payment, but the sale is not marked complete yet. Do not charge again; ask a manager to verify it.");
+                }
+                return;
+            }
+            if (result.status !== "failed" && result.status !== "cancelled") {
+                setMpesaPaymentState("timed_out"); setMpesaStatus(result.response_description || "Safaricom has not confirmed this payment. Do not charge the customer again until it is resolved."); return;
+            }
+            await posSalesApi.cancel(mpesaPendingSaleId, "M-PESA payment failed");
+            setMpesaPaymentState("failed"); setMpesaStatus(result.response_description || "M-PESA did not confirm payment. You may retry or use the till fallback.");
+            setMpesaCheckoutRequestId(""); setMpesaPendingSaleId(null);
+        } catch (err: any) {
+            setMpesaPaymentState("timed_out"); setMpesaStatus(err?.response?.data?.detail || "Unable to verify payment status. Do not charge the customer again until status is confirmed.");
+        } finally { setMpesaStatusChecking(false); }
+    }
+
+    async function createQuickAddProduct(event?: FormEvent) {
+        event?.preventDefault();
+        if (!posOnline || !currentUser?.business_id) { setQuickAddError("Reconnect to the internet before creating a product."); return; }
+        const price = Number(quickAddPrice); const stock = Number(quickAddStock);
+        if (!quickAddName.trim() || !Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock <= 0) {
+            setQuickAddError("Enter a product name, a price above zero, and opening stock above zero."); return;
+        }
+        setQuickAddSaving(true); setQuickAddError("");
+        try {
+            const [knownCategories, knownUnits] = await Promise.all([categoryApi.list(), unitApi.list()]);
+            const category = knownCategories[0] || await categoryApi.create({ name: "Quick Add", is_active: true });
+            const unit = knownUnits.find((item) => item.abbreviation.toLowerCase() === "each") || await unitApi.create({ name: "Each", abbreviation: "each", is_active: true });
+            const sku = `POS-${Date.now()}`;
+            const payload: CreateProductPayload = {
+                category: category.id, brand: null, unit: unit.id, name: quickAddName.trim(), sku,
+                barcode: quickAddCode || null, cost_price: "0", selling_price: price.toFixed(2), tax_rate: businessConfig?.tax_settings.tax_enabled ? businessConfig.tax_settings.default_tax_rate : "0",
+                track_stock: true, reorder_level: "0", is_active: true,
+            };
+            const product = await productApi.create(payload);
+            const warehouses = await inventoryApi.warehouses();
+            const warehouse = warehouses.find((item) => item.is_default) || warehouses[0];
+            if (!warehouse) throw new Error("Product was created, but no stock location is available. Add stock from Inventory before selling it.");
+            await inventoryApi.adjust({ warehouse: warehouse.id, product: product.id, quantity: String(stock), reference: "POS-QUICK-ADD", notes: "Opening stock entered at POS" });
+            setProducts((current) => [product, ...current]);
+            setProductCount((count) => count + 1);
+            setStockData((current) => ({ ...current, products: { ...current.products, [String(product.id)]: { quantity: String(stock), in_stock: true } as any } }));
+            setQuickAddOpen(false); setQuickAddName(""); setQuickAddPrice(""); setQuickAddStock("1");
+            addLookupToCart({ type: "product", product, variant: null });
+            toast.success(`${product.name} created and added to this sale.`);
+        } catch (err: any) {
+            setQuickAddError(err?.response?.data?.detail || err?.message || "Could not create this product.");
+        } finally { setQuickAddSaving(false); }
+    }
 
     function focusScanner(select = false) {
         window.setTimeout(() => { const input = inputRef.current; if (!input) return; input.focus(); if (select) input.select(); }, 0);
@@ -358,6 +499,13 @@ export default function POS() {
         void businessSettingsApi.get().then((settings) => { if (!cancelled) setBusinessConfig(settings); }).catch(console.error);
         return () => { cancelled = true; };
     }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        if (!posOnline || !currentUser?.business_id) { setActivePromotions([]); return; }
+        void promotionApi.list(true).then((offers) => { if (!cancelled) setActivePromotions(offers); }).catch(() => { if (!cancelled) setActivePromotions([]); });
+        return () => { cancelled = true; };
+    }, [posOnline, currentUser?.business_id, currentUser?.branch_id]);
 
     useEffect(() => {
         if (!currentUser?.business_id) {
@@ -836,6 +984,10 @@ export default function POS() {
         if (!shiftOpen) { showScanFeedback("Open the cashier register before starting a sale.", "error"); return; }
         const key = getCartKey(lookup.product, lookup.variant);
         const unitPrice = getSellingPrice(lookup);
+        const bestPromotion = posOnline ? activePromotions
+            .filter((offer) => offer.product === lookup.product.id && offer.is_active)
+            .map((offer) => ({ offer, amount: offer.discount_type === "percentage" ? unitPrice * Number(offer.discount_value) / 100 : Math.min(unitPrice, Number(offer.discount_value)) }))
+            .sort((a, b) => b.amount - a.amount)[0] : undefined;
 
         setCart((current) => {
             const existingIndex = current.findIndex((item) => item.key === key);
@@ -858,8 +1010,10 @@ export default function POS() {
                     variant: lookup.variant,
                     quantity: 1,
                     unitPrice,
-                    discountType: "none",
-                    discountValue: 0,
+                    discountType: bestPromotion ? bestPromotion.offer.discount_type : "none",
+                    discountValue: bestPromotion ? Number(bestPromotion.offer.discount_value) : 0,
+                    promotionId: bestPromotion?.offer.id,
+                    promotionName: bestPromotion?.offer.name,
                 },
             ];
         });
@@ -977,7 +1131,17 @@ export default function POS() {
                 } else addLookupToCart({ type: "product", product: normalized, variant: null });
                 return;
             }
-            const data = await productApi.lookup(lookupCode);
+            let data: ProductLookupResult;
+            try {
+                data = await productApi.lookup(lookupCode);
+            } catch (lookupFailure: any) {
+                if (posOnline && lookupFailure?.response?.status === 404) {
+                    setQuickAddCode(lookupCode); setQuickAddName(""); setQuickAddPrice(""); setQuickAddStock("1"); setQuickAddError(""); setQuickAddOpen(true);
+                    setScanMessage("Product not found. Add it here to continue the sale."); setScanMessageType("error");
+                    return;
+                }
+                throw lookupFailure;
+            }
             const availability = await inventoryApi.availability(data.product.id, data.variant?.id ?? null);
             if (!availability.in_stock) { const message = `${data.product.name} is out of stock.`; setError(message); showScanFeedback(message, "error"); return; }
             const key = getCartKey(data.product, data.variant); const existing = cart.find((item) => item.key === key);
@@ -1230,8 +1394,16 @@ export default function POS() {
     function getItemDiscount(item: CartItem) {
         const gross = getItemGross(item);
         if (item.discountType === "percentage") return gross * Math.min(Math.max(item.discountValue, 0), 100) / 100;
+        if (item.promotionId && item.discountType === "fixed") return Math.min(item.discountValue * item.quantity, gross);
         if (item.discountType === "fixed") return Math.min(Math.max(item.discountValue, 0), gross);
         return 0;
+    }
+    function getAppliedPromotionDiscount(item: CartItem) {
+        if (!item.promotionId) return 0;
+        const gross = getItemGross(item);
+        return item.discountType === "percentage"
+            ? gross * Math.min(Math.max(item.discountValue, 0), 100) / 100
+            : Math.min(item.discountValue * item.quantity, gross);
     }
     function updateItemDiscount(key: string, type: CartItem["discountType"], value: number) {
         setDiscountError(""); const safe = Number.isFinite(value) ? Math.max(value, 0) : 0;
@@ -1239,13 +1411,17 @@ export default function POS() {
         const gross = getItemGross(item);
         if (type === "percentage" && safe > 100) { setDiscountError("Item percentage discount cannot exceed 100%."); return; }
         if (type === "fixed" && safe > gross) { setDiscountError(`Discount cannot exceed ${formatMoney(gross)}.`); return; }
-        setCart((current) => current.map((entry) => entry.key === key ? { ...entry, discountType: type, discountValue: type === "none" ? 0 : safe } : entry));
+        const promotion = item.promotionId ? activePromotions.find((offer) => offer.id === item.promotionId) : undefined;
+        const keepsPromotion = Boolean(promotion && type === promotion.discount_type && safe === Number(promotion.discount_value));
+        setCart((current) => current.map((entry) => entry.key === key ? { ...entry, discountType: type, discountValue: type === "none" ? 0 : safe, promotionId: keepsPromotion ? promotion?.id : undefined, promotionName: keepsPromotion ? promotion?.name : undefined } : entry));
     }
     const subtotal = useMemo(() => cart.reduce((sum, item) => sum + getItemGross(item), 0), [cart]);
     const itemDiscountTotal = useMemo(() => cart.reduce((sum, item) => sum + getItemDiscount(item), 0), [cart]);
     const afterItemDiscount = Math.max(subtotal - itemDiscountTotal, 0);
     const saleDiscountAmount = useMemo(() => saleDiscountType === "percentage" ? afterItemDiscount * Math.min(Math.max(saleDiscountValue, 0), 100) / 100 : saleDiscountType === "fixed" ? Math.min(Math.max(saleDiscountValue, 0), afterItemDiscount) : 0, [saleDiscountType, saleDiscountValue, afterItemDiscount]);
     const discountTotal = itemDiscountTotal + saleDiscountAmount;
+    const promotionDiscountTotal = useMemo(() => cart.reduce((sum, item) => sum + getAppliedPromotionDiscount(item), 0), [cart]);
+    const manualDiscountTotal = Math.max(discountTotal - promotionDiscountTotal, 0);
     const tax = 0;
     const total = roundMoney(Math.max(subtotal - discountTotal + tax, 0));
     const loyaltyPointValue = Number(loyaltySettings?.value_per_point || 0);
@@ -1254,10 +1430,6 @@ export default function POS() {
         ? Math.max(0, Math.min(customerLoyalty.points_balance, Math.floor(loyaltyMaximumValue / loyaltyPointValue))) : 0;
     const loyaltyRedemptionValue = roundMoney(Math.min(loyaltyPointsToRedeem * loyaltyPointValue, total));
     const amountDueAfterLoyalty = roundMoney(Math.max(total - loyaltyRedemptionValue, 0));
-    const cashPresets = useMemo(() => {
-        if (!Number.isFinite(amountDueAfterLoyalty) || amountDueAfterLoyalty <= 0) return [];
-        return [...new Set([amountDueAfterLoyalty, Math.ceil(amountDueAfterLoyalty / 50) * 50, Math.ceil(amountDueAfterLoyalty / 100) * 100, Math.ceil(amountDueAfterLoyalty / 500) * 500, Math.ceil(amountDueAfterLoyalty / 1000) * 1000].filter((value) => value >= amountDueAfterLoyalty))].slice(0, 5);
-    }, [amountDueAfterLoyalty]);
     const cashChange = useMemo(() => {
         const received = Number(cashReceived || 0); if (!Number.isFinite(received) || !Number.isFinite(amountDueAfterLoyalty)) return 0; return Math.max(roundMoney(received - amountDueAfterLoyalty), 0);
     }, [cashReceived, amountDueAfterLoyalty]);
@@ -1279,8 +1451,9 @@ export default function POS() {
     const maxDiscountPercentage = Number(currentUser?.max_discount_percentage ?? 0);
     const discountPercentage = subtotal > 0 ? discountTotal / subtotal * 100 : 0;
     const discountNeedsApproval = discountTotal > 0
+        && manualDiscountTotal > 0
         && !discountUnlimited
-        && (!canApplyDiscount || discountPercentage > maxDiscountPercentage + 0.0001);
+        && (!canApplyDiscount || (subtotal > 0 && manualDiscountTotal / subtotal * 100 > maxDiscountPercentage + 0.0001));
 
     useEffect(() => {
         setDiscountApproval(null);
@@ -1288,6 +1461,7 @@ export default function POS() {
 
     useEffect(() => {
             const handleShortcut = (event: KeyboardEvent) => {
+            if (event.key === "Escape" && hasOpenModal()) return;
             if (event.defaultPrevented) return;
             const target = event.target as HTMLElement | null;
             const tag = target?.tagName?.toLowerCase();
@@ -1445,7 +1619,7 @@ export default function POS() {
             const current = discounts.reduce((sum, item) => sum + Number(item.amount.toFixed(2)), 0);
             discounts[discounts.length - 1].amount += Number((expected - current).toFixed(2));
         }
-        return discounts.map((item) => ({ item_id: item.item_id, amount: item.amount.toFixed(2) }));
+        return discounts.map((item, index) => ({ item_id: item.item_id, amount: item.amount.toFixed(2), ...(cart[index]?.promotionId ? { promotion_id: cart[index].promotionId } : {}) }));
     }
 
     async function submitOpenShift(event: FormEvent<HTMLFormElement>) {
@@ -1512,9 +1686,10 @@ export default function POS() {
             const blocking = getCurrentShiftOfflineSales(sales).filter(isOfflineSaleBlockingShiftClose);
             if (blocking.length > 0) throw new Error("Offline cash sales are still pending for this shift. Synchronize or resolve them before closing.");
             if (!posOnline) throw new Error("A cashier shift cannot be closed while the server is offline.");
-            await salesApi.registerClose(cashierShift.id, {
+            const closedShift = await salesApi.registerClose(cashierShift.id, {
                 counted_cash: countedCash, closing_note: closingNote.trim(),
             });
+            setClosingSummary(closedShift);
             setShowCloseShiftModal(false); setCountedCash(""); setClosingNote("");
             await Promise.all([loadCashierShift(), loadCashDrawerMovements()]);
         } catch (closeError: any) {
@@ -1919,22 +2094,26 @@ export default function POS() {
                 if (discountTotal > 0 && !discountsAlreadyApplied) latestSale = await posSalesApi.applyDiscounts(sale.id, buildBackendDiscounts(latestSale.items), approvalId);
                 if (Math.abs(Number(latestSale.total) - total) > 0.01) throw new Error(`Sale total mismatch. POS: ${formatMoney(total)}, Server: ${formatMoney(latestSale.total)}.`);
 
-                if (paymentMethod === "mpesa") {
-                    if (!/^0?7\d{8}$|^2547\d{8}$/.test(mpesaPhone.trim())) {
-                        throw new Error("Enter a valid Kenyan Safaricom phone number.");
-                    }
-                    setMpesaStatus("Sending payment prompt to the customer...");
-                    const initiated = await salesApi.initiateMpesaSTK(sale.id, mpesaPhone.trim(), loyaltyPointsToRedeem);
+                if (paymentMethod === "mpesa" && !mpesaManualMode) {
+                    const normalizedMpesaPhone = normaliseKenyanPhone(mpesaPhone);
+                    if (!normalizedMpesaPhone) throw new Error("Enter a valid Kenyan mobile number (07xx, 01xx or +254). ".trim());
+                    setMpesaPaymentState("waiting"); setMpesaStatus("Waiting for customer to approve the payment on their phone…");
+                    const initiated = await salesApi.initiateMpesaSTK(sale.id, normalizedMpesaPhone, loyaltyPointsToRedeem);
+                    setMpesaCheckoutRequestId(initiated.checkout_request_id); setMpesaPendingSaleId(sale.id);
                     let stk = initiated;
                     for (let attempt = 0; attempt < 45 && stk.status === "pending"; attempt += 1) {
-                        setMpesaStatus("Waiting for customer confirmation...");
+                        setMpesaPaymentState("waiting"); setMpesaStatus("Waiting for customer to approve the payment on their phone…");
                         await new Promise((resolve) => window.setTimeout(resolve, 2000));
                         stk = await salesApi.mpesaSTKStatus(initiated.checkout_request_id);
                     }
                     if (stk.status !== "success") {
+                        const timedOut = stk.status === "pending" || /timeout/i.test(stk.status);
+                        setMpesaPaymentState(timedOut ? "timed_out" : "failed");
+                        if (timedOut) preserveDraft = true;
                         const reason = stk.response_description || `M-PESA payment ${stk.status.replaceAll("_", " ")}.`;
                         throw new Error(reason);
                     }
+                    setMpesaPaymentState("success"); setMpesaStatus("Payment confirmed successfully.");
                     const completed = await posSalesApi.get(sale.id);
 
                     if (completed.status !== "completed") {
@@ -1957,6 +2136,7 @@ export default function POS() {
                     setCheckoutError("");
                     setMpesaPhone("");
                     setMpesaStatus("");
+                    setMpesaPaymentState("idle");
                     await loadCashierShift();
                     return;
                 }
@@ -1973,6 +2153,9 @@ export default function POS() {
                         payment_method: "cash" as const,
                         amount_received: received.toFixed(2),
                     }];
+                } else if (paymentMethod === "mpesa") {
+                    if (!mpesaReference.trim()) throw new Error("Enter the M-PESA transaction code after confirming the till payment.");
+                    payments = [{ payment_method: "mpesa", amount: checkoutTotal.toFixed(2), reference: mpesaReference.trim() }];
                 } else if (paymentMethod === "credit") {
                     payments = [{
                         payment_method: "credit",
@@ -2128,6 +2311,7 @@ export default function POS() {
                 setCheckoutError("");
                 setMpesaPhone("");
                 setMpesaStatus("");
+                setMpesaPaymentState("idle"); setMpesaManualMode(false); setMpesaReference(""); setMpesaCheckoutRequestId(""); setMpesaPendingSaleId(null);
                 setSplitCash("");
                 setSplitMpesa("");
                 setSplitCredit("");
@@ -2185,6 +2369,9 @@ export default function POS() {
             }
         } catch (checkoutFailure: any) {
             console.error(checkoutFailure);
+            if (paymentMethod === "mpesa" && mpesaPaymentState === "waiting") {
+                setMpesaPaymentState("failed"); setMpesaStatus("Payment was not confirmed. Retry the prompt or use the till fallback.");
+            }
             const rawDetail = String(checkoutFailure?.response?.data?.detail || checkoutFailure?.message || "");
             let message = getCheckoutFailureMessage(checkoutFailure);
             if (/shift|register/i.test(rawDetail)) message = "This cashier shift is no longer open. The sale was not completed.";
@@ -2369,98 +2556,25 @@ export default function POS() {
     const expectedShiftCash = Number(
         cashierShift?.live_expected_cash ?? cashierShift?.expected_cash ?? 0,
     );
-    const countedShiftCash = Number(countedCash || 0);
-    const closingVariance = countedShiftCash - expectedShiftCash;
-
     return (
         <AppLayout>
-            {selectedCustomer && (
-                <div className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                                Customer Loyalty
-                            </p>
-
-                            <p className="mt-1 text-sm font-semibold text-slate-900">
-                                {selectedCustomer.name}
-                            </p>
-                        </div>
-
-                        {!posOnline ? (
-                            <div className="text-right">
-                                <p className="text-sm font-semibold text-slate-600">
-                                    Loyalty unavailable offline
-                                </p>
-
-                                <p className="text-xs text-slate-500">
-                                    Complete an online sale to update points.
-                                </p>
-                            </div>
-                        ) : loyaltyLoading ? (
-                            <span className="text-sm text-slate-500">
-                                Loading points...
-                            </span>
-                        ) : loyaltySettings?.enabled &&
-                          customerLoyalty?.is_active ? (
-                            <div className="text-right">
-                                <p className="text-lg font-bold text-emerald-700">
-                                    {customerLoyalty.points_balance.toLocaleString()} points
-                                </p>
-
-                                <p className="text-xs text-slate-500">
-                                    {loyaltyPointsPreview > 0
-                                        ? `Earn about ${loyaltyPointsPreview} point${loyaltyPointsPreview === 1 ? "" : "s"} on this sale`
-                                        : "This sale does not currently earn points"}
-                                </p>
-                            </div>
-                        ) : (
-                            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                                Loyalty inactive
-                            </span>
-                        )}
-                    </div>
-                </div>
-            )}
-
-            {(sourceQuotation || quotationLoadError) && (
-                <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                    {sourceQuotation && (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <p className="text-sm font-semibold text-emerald-900">
-                                    Quotation {sourceQuotation.quotation_number}
-                                </p>
-                                <p className="text-xs text-emerald-700">
-                                    {sourceQuotation.customer_name} · {sourceQuotation.branch_name}
-                                </p>
-                            </div>
-
-                            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase text-emerald-800">
-                                {sourceQuotation.status}
-                            </span>
-                        </div>
-                    )}
-
-                    {quotationLoadError && (
-                        <p className="mt-2 text-sm font-medium text-amber-800">
-                            {quotationLoadError}
-                        </p>
-                    )}
-                </div>
-            )}
             <div className="space-y-6 pb-28 lg:pb-0">
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                    <div>
-                        <h1 className="text-2xl font-semibold text-slate-900">
-                            Point of Sale
-                        </h1>
-                        <p className="mt-1 text-sm text-slate-500">
-                            {labels.tagline}
-                        </p>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                    <div className="flex min-w-0 flex-wrap items-center gap-3">
+                        <button type="button" onClick={() => { setShiftError(""); setShowShiftPanel(true); }} className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
+                            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${shiftOpen ? "bg-emerald-500" : "bg-amber-500"}`} />
+                            <span className="min-w-0"><span className="block text-sm font-semibold text-slate-900">{shiftOpen ? `Register #${cashierShift?.id ?? "—"} · ${cashierShift?.cashier_name || currentUser?.first_name || "Cashier"}` : "Register closed"}</span><span className="block text-xs text-slate-500">{shiftOpen && cashierShift?.opened_at ? `Opened ${new Date(cashierShift.opened_at).toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" })} · ` : ""}{shiftOpen ? "Shift open" : "Tap to open shift"}</span></span>
+                        </button>
+                        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${posOnline ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}><span className={`h-2 w-2 rounded-full ${posOnline ? "bg-emerald-500" : "bg-amber-500"}`} />{posOnline ? "Online" : "Offline"}</span>
+                        {shiftOpen && !showCloseShiftModal && <span className="text-sm text-slate-700">Expected cash <strong>{formatMoney(expectedShiftCash)}</strong></span>}
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => { setHoldError(""); void loadHeldSales(); setShowHeldSales(true); }} className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-700">Held Sales</button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" onClick={() => { setCustomerError(""); setCustomerSearch(""); setShowCustomerSelector(true); }} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">{selectedCustomer ? <span className="flex items-center gap-2"><span>{selectedCustomer.name}</span>{loyaltySettings?.enabled && customerLoyalty?.is_active && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">{customerLoyalty.points_balance.toLocaleString()} pts</span>}</span> : "Customer"}</button>
+                        <button type="button" onClick={() => { setHoldError(""); void loadHeldSales(); setShowHeldSales(true); }} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Held{heldSales.length > 0 && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs">{heldSales.length}</span>}</button>
+                        <button type="button" onClick={() => { setReceiptSearch(""); setReceiptError(""); setShowReceipts(true); void loadReceipts(""); }} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">{t.receipts}</button>
+                        <details className="relative">
+                        <summary className="min-h-10 cursor-pointer list-none rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">More actions</summary>
+                        <div className="absolute right-0 top-12 z-30 grid min-w-56 gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
                         <button type="button" onClick={() => {
                             const firstMethod = availablePaymentMethods.find((method) =>
                                 method.method_type === "cash" || method.method_type === "bank" || method.method_type === "credit"
@@ -2470,48 +2584,24 @@ export default function POS() {
                             setRecoveryError("");
                             void loadRecoverableSales();
                             setShowRecoveryModal(true);
-                        }} className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800">Recover Payment</button>
-                        <button type="button" disabled={!cart.length || isCheckingOut} onClick={() => { setHoldError(""); setShowHoldSale(true); }} className="rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 disabled:opacity-40">Hold Sale</button>
-                        <button type="button" onClick={() => { setReceiptSearch(""); setReceiptError(""); setShowReceipts(true); void loadReceipts(""); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700">Receipts</button>
-                        {currentUser && ["owner", "manager"].includes(currentUser.role) && <button type="button" onClick={() => { setOfflineReviewError(""); setOfflineReviewNote(""); setSelectedOfflineReview(null); setOfflineReviewStatusFilter("pending"); setShowOfflineReviews(true); void loadOfflineReviews("pending"); }} className="rounded-lg border border-orange-300 bg-orange-50 px-4 py-2 text-sm font-medium text-orange-800">Offline Reviews</button>}
-                        <button type="button" onClick={confirmClearCurrentSale} disabled={!cart.length || isCheckingOut} className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 disabled:opacity-40">Clear Sale</button>
-                        {offlineQueue.some((sale) => ["pending", "failed", "syncing"].includes(sale.status)) && <button type="button" onClick={() => void syncOfflineQueue()} disabled={!posOnline || isSyncingOffline} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 disabled:opacity-50">{isSyncingOffline ? "Syncing..." : `${offlineQueue.filter((sale) => ["pending", "failed", "syncing"].includes(sale.status)).length} Offline Sale(s)`}</button>}
-                        {currentUser && ["owner", "manager"].includes(currentUser.role) && offlineQueue.some((sale) => sale.status === "review") && <button type="button" onClick={() => { setOfflineReviewStatusFilter("pending"); setShowOfflineReviews(true); void loadOfflineReviews("pending"); }} className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{offlineQueue.filter((sale) => sale.status === "review").length} Need Review</button>}
-                    </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3"><div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${posOnline ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}><span className={`h-2 w-2 rounded-full ${posOnline ? "bg-emerald-500" : "bg-amber-500"}`} />{posOnline ? "Online" : "Offline Mode"}</div>{cashierShift && shiftOpen ? <div className="text-xs text-slate-500">Shift #{cashierShift.id} • Open</div> : <div className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">Register Closed</div>}</div>
-                {!posOnline && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Offline mode: cash sales only. Stock quantities are last-known values and sales will synchronize when the connection returns.</div>}
-                {checkoutRecoveryMessage && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3"><div className="font-semibold text-amber-800">Checkout requires verification</div><div className="mt-1 text-sm text-amber-700">{checkoutRecoveryMessage}</div>{posOnline && <button type="button" onClick={() => void checkCheckoutRecovery()} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-800">Check Recovery</button>}</div>}
-
-                <div className={`rounded-xl border p-3 ${shiftOpen ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-                    <div className="flex items-center justify-between gap-4">
-                        <div>
-                            <div className="font-semibold text-slate-900">
-                                {shiftOpen ? "Cashier Shift Open" : "Cashier Shift Closed"}
-                            </div>
-                            {shiftError && <div className="mt-1 text-sm text-red-700">{shiftError}</div>}
+                        }} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50">Recover payment</button>
+                        <button type="button" disabled={!cart.length || isCheckingOut} onClick={() => { setHoldError(""); setShowHoldSale(true); }} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">Hold Sale</button>
+                        {currentUser && ["owner", "manager"].includes(currentUser.role) && <button type="button" onClick={() => { setOfflineReviewError(""); setOfflineReviewNote(""); setSelectedOfflineReview(null); setOfflineReviewStatusFilter("pending"); setShowOfflineReviews(true); void loadOfflineReviews("pending"); }} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50">Offline reviews</button>}
+                        {offlineQueue.some((sale) => ["pending", "failed", "syncing"].includes(sale.status)) && <button type="button" onClick={() => void syncOfflineQueue()} disabled={!posOnline || isSyncingOffline} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">{isSyncingOffline ? "Syncing sales…" : `Sync ${offlineQueue.filter((sale) => ["pending", "failed", "syncing"].includes(sale.status)).length} offline sale(s)`}</button>}
+                        {currentUser && ["owner", "manager"].includes(currentUser.role) && offlineQueue.some((sale) => sale.status === "review") && <button type="button" onClick={() => { setOfflineReviewStatusFilter("pending"); setShowOfflineReviews(true); void loadOfflineReviews("pending"); }} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50">{offlineQueue.filter((sale) => sale.status === "review").length} need review</button>}
+                        <button type="button" onClick={confirmClearCurrentSale} disabled={!cart.length || isCheckingOut} className="border-t border-slate-100 px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-40">{t.clearSale}</button>
                         </div>
-                        {!shiftOpen && <button type="button" onClick={() => { setShiftError(""); setShowOpenShiftModal(true); }} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Open Shift</button>}
+                        </details>
+                        <button type="button" onClick={() => setLanguage((value) => value === "en" ? "sw" : "en")} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700" aria-label={t.language}>{language.toUpperCase()}</button>
+                        <button type="button" onClick={() => setHelpOpen(true)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700" aria-label={t.help}>? {t.help}</button>
                     </div>
-                    {cashierShift && shiftOpen && <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                        <ShiftKPI label="Opening Float" value={formatMoney(cashierShift.opening_float)} />
-                        <ShiftKPI label="Cash Sales" value={formatMoney(cashierShift.cash_sales)} />
-                        <ShiftKPI label="Cash Refunds" value={formatMoney(cashierShift.cash_refunds)} />
-                        <ShiftKPI label="Cash In / Out" value={`${formatMoney(cashierShift.cash_in)} / ${formatMoney(cashierShift.cash_out)}`} />
-                        <ShiftKPI label="Expected Cash" value={formatMoney(cashierShift.live_expected_cash)} highlight />
-                    </div>}
-                    <div className="mt-3 flex flex-wrap gap-2 border-t border-emerald-200 pt-3">
-                        {shiftOpen && <><button type="button" onClick={() => openCashMovement("cash_in")} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-700">Cash In</button><button type="button" onClick={() => openCashMovement("cash_out")} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700">Cash Out</button><button type="button" onClick={() => openCashMovement("petty_cash")} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-700">Petty Cash</button><button type="button" onClick={() => void prepareShiftClose()} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700">Close Shift</button></>}
-                        <button type="button" onClick={() => void openShiftHistory()} disabled={isLoadingShiftHistory} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50">{isLoadingShiftHistory ? "Loading..." : "Shift History"}</button>
-                    </div>
-                    {cashDrawerMovements.length > 0 && <div className="mt-3 grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2 lg:grid-cols-3">{cashDrawerMovements.slice(0, 6).map((item) => <div key={item.id} className="rounded-lg bg-white/80 p-2 text-xs"><div className="flex justify-between gap-2"><span className="font-semibold capitalize">{item.movement_type.replaceAll("_", " ")}</span><span>{formatMoney(item.amount)}</span></div><div className="mt-1 text-slate-600">{item.reason}</div>{item.approval_status === "pending" && <span className="mt-1 inline-block font-medium text-amber-600">Awaiting Manager Approval</span>}{item.approval_status === "rejected" && <span className="mt-1 inline-block font-medium text-red-600">Rejected</span>}</div>)}</div>}
                 </div>
+                {!posOnline ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Offline mode: cash sales only. Stock quantities are last-known values and sales will sync when connection returns.</div> : checkoutRecoveryMessage ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3"><div className="font-semibold text-amber-800">Checkout needs verification</div><div className="mt-1 text-sm text-amber-700">{checkoutRecoveryMessage}</div><button type="button" onClick={() => void checkCheckoutRecovery()} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-800">Check recovery</button></div> : shiftError && !showCashMovementModal && !showCloseShiftModal ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{shiftError}</div> : (sourceQuotation || quotationLoadError) ? <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm">{quotationLoadError ? <p className="font-medium text-amber-800">{quotationLoadError}</p> : sourceQuotation && <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-emerald-900"><strong>Quotation {sourceQuotation.quotation_number}</strong> · {sourceQuotation.customer_name}</span><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase text-emerald-800">{sourceQuotation.status}</span></div>}</div> : null}
 
-                <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
                     <div className="space-y-5">
                         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                            <div className="relative mb-3"><button type="button" aria-expanded={shortcutsOpen} aria-haspopup="dialog" onClick={() => setShortcutsOpen((open) => !open)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700">Shortcuts (?)</button>{shortcutsOpen && <div role="dialog" aria-label="POS keyboard shortcuts" className="absolute left-0 top-12 z-30 grid min-w-64 grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700 shadow-xl"><span><b>F1</b> Scan</span><span><b>F2</b> Search</span><span><b>F3</b> Hold</span><span><b>F4</b> Discount</span><span><b>F6</b> Pay</span><span><b>↑↓</b> Item</span><span><b>+</b> Increase qty</span><span><b>−</b> Decrease qty</span><span><b>Enter</b> Edit qty</span><span><b>Del</b> Remove</span><span><b>Esc</b> Close / clear</span></div>}</div>
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-semibold text-slate-900">Scan or add a product</h2><p className="mt-1 text-xs text-slate-500">Use a barcode scanner or type a product code.</p></div><button type="button" aria-expanded={shortcutsOpen} aria-haspopup="dialog" onClick={() => setShortcutsOpen((open) => !open)} className="relative min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700">Keyboard shortcuts{shortcutsOpen && <span role="dialog" aria-label="POS keyboard shortcuts" className="absolute right-0 top-12 z-30 grid min-w-64 grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-3 text-left text-xs text-slate-700 shadow-xl"><span><b>F1</b> Scan</span><span><b>F2</b> Search</span><span><b>F3</b> Hold</span><span><b>F4</b> Discount</span><span><b>F6</b> Pay</span><span><b>↑↓</b> Item</span><span><b>+</b> Increase qty</span><span><b>−</b> Decrease qty</span><span><b>Enter</b> Edit qty</span><span><b>Del</b> Remove</span><span><b>Esc</b> Close / clear</span></span>}</button></div>
                             <form onSubmit={handleLookup} className="flex gap-3">
                                 <input
                                     ref={inputRef}
@@ -2519,19 +2609,20 @@ export default function POS() {
                                     value={code}
                                     onChange={(event) => setCode(event.target.value)}
                                     onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (!lookupLockRef.current) void handleLookup(); } }}
-                                    placeholder="Scan barcode or enter SKU..."
+                                    placeholder={`${t.search} / barcode / SKU...`}
                                     autoComplete="off"
-                                    className="min-w-0 flex-1 rounded-lg border border-slate-300 px-4 py-3 text-base outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-100"
+                                    className="min-h-14 min-w-0 flex-1 rounded-xl border-2 border-slate-300 bg-white px-4 py-3 text-lg outline-none transition placeholder:text-slate-400 focus:border-brand-600 focus:ring-4 focus:ring-brand-100"
                                 />
                                 <button
                                     type="submit"
                                     disabled={isSearching || !code.trim()}
-                                    className="rounded-lg bg-brand-600 px-6 py-3 font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="min-h-14 rounded-xl bg-brand-700 px-6 py-3 font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     {isSearching ? "Searching..." : "Add"}
                                 </button>
                             </form>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>Scan barcode / SKU and press Enter. USB and Bluetooth HID scanners are supported.</span><span className="font-medium text-slate-500">F1 Scan</span></div>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>{t.scanHelp} USB and Bluetooth HID scanners are supported.</span><span className="font-medium text-slate-500">F1</span></div>
+                            {quickAddOpen && <form onSubmit={createQuickAddProduct} className="mt-4 space-y-3 rounded-xl border border-brand-200 bg-brand-50 p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold text-slate-900">Add scanned product</h3><p className="text-xs text-slate-600">Code: {quickAddCode || "No barcode"}</p></div><button type="button" onClick={() => setQuickAddOpen(false)} className="rounded-lg border bg-white px-3 py-1.5 text-sm">Cancel</button></div><div className="grid gap-3 sm:grid-cols-3"><label className="text-sm font-medium">Product name<input required value={quickAddName} onChange={(event) => setQuickAddName(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2" autoFocus /></label><label className="text-sm font-medium">Selling price<input required min="0.01" step="0.01" type="number" value={quickAddPrice} onChange={(event) => setQuickAddPrice(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2" /></label><label className="text-sm font-medium">Opening stock<input required min="0.01" step="0.01" type="number" value={quickAddStock} onChange={(event) => setQuickAddStock(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2" /></label></div>{quickAddError && <p role="alert" className="text-sm text-red-700">{quickAddError}</p>}<button type="submit" disabled={quickAddSaving || !shiftOpen} className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{quickAddSaving ? "Adding…" : "Create product and add to sale"}</button>{!shiftOpen && <span className="ml-3 text-xs text-amber-800">Open the shift before adding a product to a sale.</span>}</form>}
                             {scanMessage && <div className={`mt-3 rounded-lg border px-4 py-3 text-sm font-medium ${scanMessageType === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}>{scanMessage}</div>}
                             {error && (
                                 <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -2556,7 +2647,7 @@ export default function POS() {
                                             value={productSearch}
                                             onChange={(event) => setProductSearch(event.target.value)}
                                             onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setProductSearch(""); focusScanner(); } }}
-                                            placeholder="Search products, SKU, barcode, brand..."
+                                            placeholder="Search product name, SKU, or barcode..."
                                             className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-100"
                                         />
                                         {productSearch && <button type="button" onClick={() => setProductSearch("")} className="rounded-xl border px-4 py-3 text-sm font-medium text-slate-600">Clear</button>}
@@ -2621,6 +2712,8 @@ export default function POS() {
                                     </div>
                                 </div>
                             ) : (
+                                <>
+                                {favoriteProducts.length > 0 && <div className="border-b bg-amber-50/50 p-4"><h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-800"><Star size={16} className="fill-amber-400 text-amber-500" />{t.favourites}</h3><div className="flex flex-wrap gap-2">{favoriteProducts.map((favorite) => <button key={favorite.id} type="button" onClick={() => void handleProductSelect(favorite)} className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-medium hover:bg-amber-50">{favorite.name} <span className="ml-1 text-xs text-slate-500">{formatMoney(favorite.selling_price)}</span></button>)}</div></div>}
                                 <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                                     {visibleProducts.map((product) => {
                                         const primaryImage =
@@ -2629,8 +2722,9 @@ export default function POS() {
                                         const stock = getProductStock(product.id);
 
                                         return (
+                                            <div key={product.id} className="relative">
+                                            {!product.barcode && <button type="button" aria-label={`${favoriteIds.includes(product.id) ? "Remove from" : "Add to"} favourites: ${product.name}`} onClick={() => setFavorite(product)} className="absolute right-2 top-2 z-10 rounded-full bg-white/95 p-2 text-amber-500 shadow"><Star size={16} className={favoriteIds.includes(product.id) ? "fill-amber-400" : ""} /></button>}
                                             <button
-                                                key={product.id}
                                                 type="button"
                                                 disabled={isLoadingVariants}
                                                 onClick={() => void handleProductSelect(product)}
@@ -2681,9 +2775,11 @@ export default function POS() {
                                                     {product.barcode && <div className="mt-1 truncate text-xs text-slate-500">{product.barcode}</div>}
                                                 </div>
                                             </button>
+                                            </div>
                                         );
                                     })}
                                 </div>
+                                </>
                             )}
 
                             {productCount > 0 && (
@@ -2735,7 +2831,7 @@ export default function POS() {
                             </div>
                         )}
 
-                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:hidden">
                             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
                                 <div>
                                     <h2 className="font-semibold text-slate-900">
@@ -2785,6 +2881,7 @@ export default function POS() {
                                                         <p className="mt-1 text-xs text-slate-500">
                                                             SKU: {item.variant?.sku || item.product.sku}
                                                         </p>
+                                                        {item.promotionName && <p className="mt-1 text-xs font-semibold text-emerald-700">Offer applied: {item.promotionName}</p>}
                                                         {item.variant && (
                                                             <div className="mt-2 flex flex-wrap gap-1.5">
                                                                 {item.variant.value_details.map((value) => (
@@ -2874,6 +2971,12 @@ export default function POS() {
                                     {cartItemCount} items
                                 </span>
                             </div>
+                            <div className="my-4 hidden max-h-[34vh] space-y-2 overflow-y-auto lg:block">
+                                {cart.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center"><ShoppingCart className="mx-auto text-slate-300" size={32} aria-hidden="true" /><p className="mt-2 font-medium text-slate-700">Your sale is empty</p><p className="mt-1 text-sm text-slate-500">Scan a product or choose one from the catalog.</p></div> : cart.map((item) => {
+                                    const lineTotal = Math.max(getItemGross(item) - getItemDiscount(item), 0);
+                                    return <div key={item.key} className="rounded-lg border border-slate-200 p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-900">{item.product.name}{item.variant ? ` · ${item.variant.sku}` : ""}</p><p className="mt-1 text-xs text-slate-500">{formatMoney(item.unitPrice)} each</p></div><span className="shrink-0 text-sm font-bold text-slate-900">{formatMoney(lineTotal)}</span></div><div className="mt-2 flex items-center justify-between gap-2"><div className="flex items-center rounded-lg border"><button type="button" aria-label={`Decrease ${item.product.name}`} onClick={() => void updateCartQuantitySafe(item, item.quantity - 1)} className="min-h-9 w-9 text-lg hover:bg-slate-50">−</button><span className="min-w-10 text-center text-sm font-semibold">{item.quantity}</span><button type="button" aria-label={`Increase ${item.product.name}`} onClick={() => void updateCartQuantitySafe(item, item.quantity + 1)} className="min-h-9 w-9 text-lg hover:bg-slate-50">+</button></div><div className="flex items-center gap-2"><select aria-label={`Discount for ${item.product.name}`} value={item.discountType} disabled={!posOnline} onChange={(event) => updateItemDiscount(item.key, event.target.value as CartItem["discountType"], event.target.value === "none" ? 0 : item.discountValue)} className="max-w-28 rounded-lg border px-2 py-2 text-xs disabled:opacity-40"><option value="none">No discount</option><option value="fixed">Fixed KES</option><option value="percentage">Percent</option></select><button type="button" aria-label={`Remove ${item.product.name}`} onClick={() => removeItem(item.key)} className="rounded-lg px-2 py-1 text-lg text-red-600 hover:bg-red-50">×</button></div></div>{item.discountType !== "none" && <input aria-label={`Discount value for ${item.product.name}`} type="number" min="0" max={item.discountType === "percentage" ? 100 : getItemGross(item)} step="0.01" value={item.discountValue} onChange={(event) => updateItemDiscount(item.key, item.discountType, Number(event.target.value))} className="mt-2 w-full rounded-lg border px-3 py-2 text-sm" />}</div>;
+                                })}
+                            </div>
                             <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="min-w-0">
@@ -2909,7 +3012,10 @@ export default function POS() {
                                     </button>
                                 )}
                             </div>
-                            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                            <details className="mt-3 rounded-xl border border-slate-200 bg-white">
+                                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">More sale options</summary>
+                                <div className="space-y-3 border-t p-3">
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                                 <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-slate-500">Salesperson</label>
                                 <select
                                     disabled={isCheckingOut}
@@ -2925,7 +3031,7 @@ export default function POS() {
                                     ))}
                                 </select>
                             </div>
-                            <div className="mt-5 rounded-xl border bg-slate-50 p-4">
+                            <div className="rounded-xl border bg-slate-50 p-4">
                                 <p className="mb-3 text-sm font-medium">Sale Discount</p>
                                 <div className="mb-3 rounded-lg border bg-white px-3 py-2 text-xs">{canApplyDiscount ? <>Discount authority: <strong>{discountUnlimited ? "Unlimited" : `Up to ${maxDiscountPercentage}%`}</strong></> : <span className="font-medium text-amber-700">Your account cannot apply discounts.</span>}</div>
                                 <div className="grid grid-cols-3 gap-2">{([['none', 'None'], ['fixed', 'KES'], ['percentage', '%']] as const).map(([type, label]) => <button key={type} type="button" disabled={!posOnline} onClick={() => updateSaleDiscount(type, type === "none" ? 0 : saleDiscountValue)} className={`rounded-lg border px-2 py-2 text-xs disabled:opacity-40 ${saleDiscountType === type ? "bg-brand-600 text-white" : "bg-white"}`}>{label}</button>)}</div>
@@ -2940,6 +3046,8 @@ export default function POS() {
                                     </div>
                                 )}
                             </div>
+                                </div>
+                            </details>
                             <div className="sticky bottom-0 mt-5 border-t bg-white/95 p-4 backdrop-blur">
                             <div className="space-y-3 py-3">
                                 <SummaryRow label="Subtotal" value={formatMoney(subtotal)} />
@@ -2965,7 +3073,7 @@ export default function POS() {
                                         setShowCheckout(true);
                                         setMpesaStatus("");
                                     }}
-                                    className="mt-4 min-h-11 w-full rounded-xl bg-slate-950 px-5 py-4 text-base font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                    className="mt-4 hidden min-h-11 w-full rounded-xl bg-slate-950 px-5 py-4 text-base font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 lg:block"
                                 >
                                     {shiftOpen ? "Pay — F6" : "Open Shift First"}
                                 </button>
@@ -2986,6 +3094,17 @@ export default function POS() {
                 {cart.length === 0 && shiftOpen && <p className="mx-auto mt-1 max-w-3xl text-xs text-slate-500">Add an item to start a sale.</p>}
             </div>
             <div aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</div>
+            <Modal open={showShiftPanel} onClose={() => setShowShiftPanel(false)} title="Cashier shift" description={cashierShift && shiftOpen ? `${cashierShift.cashier_name} · Shift #${cashierShift.id}` : "Open a register to begin taking sales."} className="!mr-0 !ml-auto !h-full !max-w-md !overflow-y-auto !rounded-none !rounded-l-2xl !p-6">
+                <div className="space-y-5">
+                    {shiftError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{shiftError}</div>}
+                    {shiftOpen && cashierShift ? <>
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-sm font-semibold text-emerald-900">Shift is open</p><p className="mt-1 text-xs text-emerald-800">Opened {new Date(cashierShift.opened_at).toLocaleString("en-KE")}</p><p className="mt-3 text-xs font-medium uppercase tracking-wide text-emerald-800">Expected cash</p><p className="text-2xl font-bold text-emerald-950">{formatMoney(expectedShiftCash)}</p></div>
+                        <div className="grid grid-cols-2 gap-3"><ShiftKPI label={t.openingFloat} value={formatMoney(cashierShift.opening_float)} /><ShiftKPI label={t.cashSales} value={formatMoney(cashierShift.cash_sales)} /><ShiftKPI label={t.cashRefunds} value={formatMoney(cashierShift.cash_refunds)} /><ShiftKPI label={t.cashInOut} value={`${formatMoney(cashierShift.cash_in)} / ${formatMoney(cashierShift.cash_out)}`} /></div>
+                        <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => openCashMovement("cash_in")} className="rounded-lg border px-3 py-2.5 text-sm font-semibold">Cash in</button><button type="button" onClick={() => openCashMovement("cash_out")} className="rounded-lg border px-3 py-2.5 text-sm font-semibold">Cash out</button><button type="button" onClick={() => openCashMovement("petty_cash")} className="rounded-lg border px-3 py-2.5 text-sm font-semibold">Petty cash</button><button type="button" onClick={() => void openShiftHistory()} disabled={isLoadingShiftHistory} className="rounded-lg border px-3 py-2.5 text-sm font-semibold disabled:opacity-50">{isLoadingShiftHistory ? "Loading…" : t.shiftHistory}</button><button type="button" onClick={() => { void prepareShiftClose(); setShowShiftPanel(false); }} className="col-span-2 rounded-lg bg-red-600 px-3 py-2.5 text-sm font-semibold text-white">{t.closeShift}</button></div>
+                        <section><h3 className="font-semibold text-slate-900">Recent drawer activity</h3>{cashDrawerMovements.length ? <div className="mt-2 space-y-2">{cashDrawerMovements.slice(0, 8).map((movement) => <div key={movement.id} className="rounded-lg border border-slate-200 p-3 text-sm"><div className="flex justify-between gap-2"><span className="font-semibold capitalize">{movement.movement_type.replaceAll("_", " ")}</span><span className="font-semibold">{formatMoney(movement.amount)}</span></div><p className="mt-1 text-xs text-slate-600">{movement.reason}</p><p className="mt-1 text-xs text-slate-500">{movement.created_by_name} · {new Date(movement.created_at).toLocaleString("en-KE")}</p>{movement.approval_status !== "not_required" && <span className={`mt-2 inline-block rounded-full px-2 py-1 text-xs font-semibold ${movement.approval_status === "approved" ? "bg-emerald-100 text-emerald-800" : movement.approval_status === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{movement.approval_status.replaceAll("_", " ")}</span>}</div>)}</div> : <p className="mt-2 text-sm text-slate-500">No drawer movements recorded for this shift.</p>}</section>
+                    </> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-5"><h3 className="font-semibold text-amber-950">Register is closed</h3><p className="mt-1 text-sm text-amber-800">Open a shift and enter the cash float before serving the next customer.</p><button type="button" onClick={() => { setShiftError(""); setShowShiftPanel(false); setShowOpenShiftModal(true); }} className="mt-4 min-h-11 w-full rounded-lg bg-brand-700 px-4 py-3 font-semibold text-white">{t.openShift}</button></div>}
+                </div>
+            </Modal>
             {showCashMovementModal && (
                 <Modal open={true} onClose={() => setShowCashMovementModal(false)} title={movementType.replaceAll("_", " ")} closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <form onSubmit={submitCashMovement} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
@@ -3016,22 +3135,17 @@ export default function POS() {
             {showCloseShiftModal && cashierShift && (
                 <Modal open={true} onClose={() => setShowCloseShiftModal(false)} title="Close Cashier Shift" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
                     <form onSubmit={submitCloseShift} className="w-full max-w-lg space-y-5 rounded-2xl bg-white p-6 shadow-xl">
-                        <div className="flex items-start justify-between"><div><h2 className="text-xl font-semibold text-slate-900">Close Cashier Shift</h2><p className="mt-1 text-sm text-slate-500">Count the physical cash in the drawer before closing.</p></div><button type="button" onClick={() => setShowCloseShiftModal(false)} className="text-2xl text-slate-500">×</button></div>
+                        <div className="flex items-start justify-between"><div><h2 className="text-xl font-semibold text-slate-900">Close cashier shift</h2><p className="mt-1 text-sm text-slate-500">Count the physical cash in the drawer, then submit your count. The cash summary appears after closing.</p></div><button type="button" onClick={() => setShowCloseShiftModal(false)} className="text-2xl text-slate-500">×</button></div>
                         {offlineQueue.some((sale) => sale.shiftId === cashierShift.id && isOfflineSaleBlockingShiftClose(sale)) && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">This shift still has unresolved offline cash sales and cannot be closed.</div>}
-                        <div className="grid grid-cols-2 gap-3">
-                            <ShiftKPI label="Opening Float" value={formatMoney(cashierShift.opening_float)} />
-                            <ShiftKPI label="Cash Sales" value={formatMoney(cashierShift.cash_sales)} />
-                            <ShiftKPI label="Cash Refunds" value={formatMoney(cashierShift.cash_refunds)} />
-                            <ShiftKPI label="Expected Cash" value={formatMoney(expectedShiftCash)} highlight />
-                        </div>
-                        <label className="block text-sm font-medium text-slate-700">Counted Cash<input type="number" min="0" step="0.01" value={countedCash} onChange={(event) => setCountedCash(event.target.value)} required autoFocus className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
-                        {countedCash !== "" && <div className={`rounded-lg border p-4 ${closingVariance === 0 ? "border-emerald-200 bg-emerald-50" : closingVariance < 0 ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}><div className="text-sm text-slate-600">Cash Difference</div><div className="mt-1 text-xl font-bold">{formatMoney(closingVariance)}</div><div className="mt-1 text-xs">{closingVariance === 0 ? "Drawer balances correctly." : closingVariance < 0 ? "Cash shortage." : "Cash overage."}</div></div>}
-                        <label className="block text-sm font-medium text-slate-700">Closing Note<textarea value={closingNote} onChange={(event) => setClosingNote(event.target.value)} rows={3} placeholder="Optional explanation for variance..." className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
+                        <label className="block text-sm font-medium text-slate-700">Counted cash<input type="number" min="0" step="0.01" inputMode="decimal" value={countedCash} onChange={(event) => setCountedCash(event.target.value)} required autoFocus className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3 text-lg" /></label>
+                        <label className="block text-sm font-medium text-slate-700">Closing note <span className="font-normal text-slate-500">(optional)</span><textarea value={closingNote} onChange={(event) => setClosingNote(event.target.value)} rows={2} placeholder="Add a note if needed" className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3" /></label>
                         {shiftError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{shiftError}</div>}
                         <div className="flex justify-end gap-3"><button type="button" onClick={() => setShowCloseShiftModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button><button type="submit" disabled={isClosingShift} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isClosingShift ? "Closing..." : "Close Shift"}</button></div>
                     </form>
                 </Modal>
             )}
+
+            {closingSummary && <Modal open={true} onClose={() => setClosingSummary(null)} title="Shift closed" description={`Shift #${closingSummary.id} · ${closingSummary.cashier_name}`}><div className="w-full max-w-md space-y-4"><div className="grid grid-cols-2 gap-3"><ShiftKPI label="Counted cash" value={formatMoney(closingSummary.counted_cash ?? 0)} /><ShiftKPI label="Expected cash" value={formatMoney(closingSummary.expected_cash)} /><ShiftKPI label="Cash difference" value={formatMoney(closingSummary.variance)} highlight /><ShiftKPI label="Cash sales" value={formatMoney(closingSummary.cash_sales)} /></div><p className="text-sm text-slate-600">{closingSummary.closing_note || "The shift count was submitted and recorded."}</p><button type="button" onClick={() => setClosingSummary(null)} className="w-full rounded-lg bg-brand-700 px-4 py-3 font-semibold text-white">Done</button></div></Modal>}
 
             {showShiftHistory && (
                 <Modal open={true} onClose={() => setShowShiftHistory(false)} title="Cashier Shift History" closeOnOverlay={false} showCloseButton={false} className="!max-w-none !border-0 !bg-transparent !p-0 !shadow-none">
@@ -3355,7 +3469,7 @@ export default function POS() {
                             {paymentMethod === "cash" && (
                                 <div>
                                     <label className="mb-2 block text-sm font-medium text-slate-700">
-                                        Cash Received
+                                        {t.cashReceived}
                                     </label>
                                     <input
                                         ref={cashAmountRef}
@@ -3376,15 +3490,15 @@ export default function POS() {
                                         }}
                                         className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-slate-500"
                                     />
-                                    <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(amountDueAfterLoyalty.toFixed(2)); focusCashAmount(); }} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Exact Cash</button>{cashPresets.map((amount) => <button key={amount} type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(amount.toFixed(2)); focusCashAmount(); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">{formatMoney(amount)}</button>)}</div>
-                                    <div className="mt-4 rounded-xl border bg-slate-50 p-4"><div className="text-xs font-medium uppercase tracking-wide text-slate-500">Change</div><div className="mt-1 text-3xl font-bold text-slate-900">{formatMoney(cashChange)}</div></div>
+                                    <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(amountDueAfterLoyalty.toFixed(2)); focusCashAmount(); }} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{t.exactCash}</button>{[50, 100, 200, 500, 1000].map((amount) => <button key={amount} type="button" disabled={isCheckingOut} onClick={() => { setCashReceived(String(amount)); focusCashAmount(); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">{formatMoney(amount)}</button>)}</div>
+                                    <div className="mt-4 rounded-xl border-2 border-brand-200 bg-brand-50 p-4"><div className="text-xs font-semibold uppercase tracking-wide text-slate-600">{t.changeDue}</div><div className="mt-1 text-4xl font-extrabold text-slate-900 sm:text-5xl">{formatMoney(cashChange)}</div></div>
                                     {cashReceived && cashInsufficient && <div className="mt-2 text-sm font-medium text-red-600">Cash received is below the amount due.</div>}
                                 </div>
                             )}
 
                             {paymentMethod === "mpesa" && (
                                 <div className="space-y-4">
-                                    <div>
+                                    {!mpesaManualMode && <div>
                                         <label className="mb-2 block text-sm font-medium text-slate-700">
                                             Customer Safaricom number
                                         </label>
@@ -3395,9 +3509,10 @@ export default function POS() {
                                             placeholder="0712345678"
                                             className="w-full rounded-lg border border-slate-300 px-4 py-3"
                                         />
-                                    </div>
-                                    <p className="text-sm text-slate-600">An STK prompt will be sent for {formatMoney(amountDueAfterLoyalty)}. Loyalty points and stock are reserved until Safaricom responds.</p>
-                                    {mpesaStatus && <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">{mpesaStatus}</p>}
+                                    </div>}
+                                    {mpesaManualMode ? <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="font-semibold text-amber-900">Manual till payment</p><p className="text-sm text-amber-800">Ask the customer to pay {formatMoney(amountDueAfterLoyalty)} to {mpesaConfigurations.find((item) => item.is_active && item.is_default)?.account_type || mpesaConfigurations.find((item) => item.is_active)?.account_type || "M-PESA"} <strong>{mpesaConfigurations.find((item) => item.is_active && item.is_default)?.shortcode || mpesaConfigurations.find((item) => item.is_active)?.shortcode || "(Till code not configured)"}</strong>. Confirm the payment in your M-PESA message before entering its transaction code.</p><label className="block text-sm font-medium">M-PESA transaction code<input required value={mpesaReference} onChange={(event) => setMpesaReference(event.target.value.toUpperCase())} className="mt-1 w-full rounded-lg border bg-white px-3 py-2.5" placeholder="e.g. QJ12ABCDEF" /></label></div> : <p className="text-sm text-slate-600">An STK prompt will be sent for {formatMoney(amountDueAfterLoyalty)}. Loyalty points and stock are reserved until Safaricom responds.</p>}
+                                    {mpesaStatus && <p role="status" className={`rounded-lg px-3 py-2 text-sm ${mpesaPaymentState === "success" ? "bg-emerald-50 text-emerald-800" : mpesaPaymentState === "failed" || mpesaPaymentState === "timed_out" ? "bg-red-50 text-red-700" : "bg-blue-50 text-blue-700"}`}>{mpesaPaymentState === "waiting" ? "Waiting for customer" : mpesaPaymentState === "success" ? "Success" : mpesaPaymentState === "failed" ? "Failed" : mpesaPaymentState === "timed_out" ? "Timed out" : ""}: {mpesaStatus}</p>}
+                                    <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setMpesaManualMode((value) => !value); setMpesaReference(""); setMpesaStatus(""); setMpesaPaymentState("idle"); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700">{mpesaManualMode ? "Use STK prompt" : "Manual till fallback"}</button>{!mpesaManualMode && mpesaPaymentState === "failed" && <button type="button" onClick={() => { setMpesaPaymentState("idle"); setMpesaStatus(""); setCheckoutError(""); setMpesaCheckoutRequestId(""); setMpesaPendingSaleId(null); window.setTimeout(() => checkoutConfirmRef.current?.click(), 0); }} className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white">Retry STK</button>}{!mpesaManualMode && mpesaPaymentState === "timed_out" && <button type="button" disabled={mpesaStatusChecking} onClick={() => void checkMpesaAfterTimeout()} className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{mpesaStatusChecking ? "Checking…" : "Check payment status"}</button>}</div>
                                 </div>
                             )}
 
@@ -3699,6 +3814,16 @@ export default function POS() {
                     </div>
                 </Modal>
             )}
+            {coachStage !== null && !coachDismissed && <div className="fixed bottom-4 right-4 z-[70] w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-brand-200 bg-white p-5 shadow-2xl" role="status" aria-live="polite"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-brand-700">{t.guideTitle} · {coachStage}/4</p><h2 className="mt-1 font-semibold text-slate-900">{coachStage === 1 ? "Open shift" : coachStage === 2 ? "Find a product" : coachStage === 3 ? "Take payment" : "Receipt"}</h2><p className="mt-1 text-sm text-slate-600">{coachStage === 1 ? t.guideOpen : coachStage === 2 ? t.guideFind : coachStage === 3 ? t.guidePay : t.guideReceipt}</p></div><button type="button" onClick={finishCoachmarks} aria-label={t.skipGuide} className="text-slate-500">×</button></div><div className="mt-4 flex gap-2">{coachStage === 1 && !shiftOpen && <button type="button" onClick={() => { setShiftError(""); setShowOpenShiftModal(true); }} className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white">{t.openShift}</button>}{coachStage === 2 && <button type="button" onClick={() => focusScanner()} className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white">Focus scanner</button>}{coachStage === 3 && <button type="button" disabled={!shiftOpen || !cart.length} onClick={() => { setCheckoutError(""); setPaymentMethod("cash"); void loadPaymentMethods(); setShowCheckout(true); }} className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">{t.pay}</button>}{coachStage === 4 && <button type="button" onClick={finishCoachmarks} className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white">Finish guide</button>}<button type="button" onClick={finishCoachmarks} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-600">{t.skipGuide}</button></div></div>}
+            <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title={t.help}>
+                <div className="w-full max-w-lg space-y-4">
+                    <h2 className="text-lg font-semibold">Quick help</h2>
+                    <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-700"><li>{t.helpScan}</li><li>{t.helpCash}</li><li>{t.helpMpesa}</li><li>{t.helpOffline}</li><li>Open your shift before selling and close it when you finish.</li></ol>
+                    <label className="block text-sm font-medium">WhatsApp support number<input type="tel" value={supportWhatsApp} onChange={(event) => { setSupportWhatsApp(event.target.value); localStorage.setItem("dukaos-support-whatsapp", event.target.value); }} placeholder="2547XXXXXXXX" className="mt-1 w-full rounded-lg border px-3 py-2.5" /></label>
+                    {supportWhatsApp.replace(/\D/g, "").length >= 10 && <a href={`https://wa.me/${supportWhatsApp.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="inline-flex rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">Chat with support on WhatsApp</a>}
+                    <p className="text-xs text-slate-500">The support number is saved on this device. Set VITE_DUKAOS_SUPPORT_WHATSAPP to provide a default.</p>
+                </div>
+            </Modal>
         </AppLayout>
     );
 }

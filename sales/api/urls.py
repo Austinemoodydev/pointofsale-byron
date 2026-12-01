@@ -43,10 +43,13 @@ from .views import (
     PaymentSettlementFailAPIView,
     PaymentAuditLogListAPIView,
     PaymentProviderListCreateAPIView, SettlementImportAPIView, PaymentOperationsAPIView,
+    PromotionListCreateAPIView, PromotionDetailAPIView,
 )
 
 
 urlpatterns = [
+    path("promotions/", PromotionListCreateAPIView.as_view(), name="promotion-list-create"),
+    path("promotions/<int:promotion_id>/", PromotionDetailAPIView.as_view(), name="promotion-detail"),
     path("payment-providers/", PaymentProviderListCreateAPIView.as_view()),
     path("settlement-imports/", SettlementImportAPIView.as_view()),
     path("payment-operations/", PaymentOperationsAPIView.as_view()),

@@ -1448,3 +1448,43 @@ class PaymentMethod(models.Model):
                 name="unique_payment_method_scope",
             ),
         ]
+
+
+class Promotion(models.Model):
+    """A scheduled discount offer for one product, optionally limited to a branch."""
+
+    DISCOUNT_TYPES = [("percentage", "Percentage"), ("fixed", "Amount per item")]
+
+    business = models.ForeignKey("businesses.Business", on_delete=models.CASCADE, related_name="promotions")
+    branch = models.ForeignKey("businesses.Branch", on_delete=models.CASCADE, null=True, blank=True, related_name="promotions")
+    product = models.ForeignKey("products.Product", on_delete=models.CASCADE, related_name="promotions")
+    name = models.CharField(max_length=120)
+    discount_type = models.CharField(max_length=20, choices=DISCOUNT_TYPES)
+    discount_value = models.DecimalField(max_digits=12, decimal_places=2)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="created_promotions")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        indexes = [models.Index(fields=["business", "is_active", "starts_at", "ends_at"], name="sales_promo_active_idx")]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if self.branch_id and self.business_id and self.branch.business_id != self.business_id:
+            raise ValidationError({"branch": "The branch must belong to the same business."})
+        if self.product_id and self.business_id and self.product.business_id != self.business_id:
+            raise ValidationError({"product": "The product must belong to the same business."})
+        if self.discount_value <= 0:
+            raise ValidationError({"discount_value": "Discount must be greater than zero."})
+        if self.discount_type == "percentage" and self.discount_value > 100:
+            raise ValidationError({"discount_value": "Percentage discount cannot exceed 100%."})
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValidationError({"ends_at": "The end time must be after the start time."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)

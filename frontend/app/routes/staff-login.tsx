@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { LegalLinks } from "../components/legal/LegalPage";
+import { normaliseKenyanPhone } from "../lib/format";
 
 
 type Step = "phone" | "otp";
@@ -33,21 +34,6 @@ type OTPVerifyResponse = {
 };
 
 
-function normalizePhone(value: string) {
-  let phone = value.replace(/\s+/g, "");
-
-  if (phone.startsWith("07") || phone.startsWith("01")) {
-    phone = `+254${phone.slice(1)}`;
-  }
-
-  if (phone.startsWith("254")) {
-    phone = `+${phone}`;
-  }
-
-  return phone;
-}
-
-
 export default function StaffLoginPage() {
   const navigate = useNavigate();
 
@@ -75,7 +61,12 @@ export default function StaffLoginPage() {
     setMessage("");
     setDevelopmentOtp("");
 
-    const normalized = normalizePhone(phone);
+    const normalized = normaliseKenyanPhone(phone);
+    if (!normalized) {
+      setError("Enter a valid Kenyan mobile number, such as 0712345678.");
+      setLoading(false);
+      return;
+    }
 
     try {
       const response = await fetch(

@@ -1,4 +1,6 @@
 import { Field as UIField } from "../components/ui/Field";
+import { normaliseKenyanPhone } from "../lib/format";
+import { BUSINESS_PRESETS, getPreset } from "../lib/businessPresets";
 import {
     useEffect,
     useMemo,
@@ -14,11 +16,15 @@ import {
     authApi,
     businessBranchApi,
     businessSettingsApi,
+    categoryApi,
+    productApi,
     salesApi,
+    unitApi,
     type BusinessBranch,
     type BusinessConfiguration,
     type MpesaConfiguration,
     type OnboardingReadiness,
+    type CreateProductPayload,
 } from "../lib/api";
 
 
@@ -29,46 +35,20 @@ type StaffRole =
     | "salesperson";
 
 
-const steps = [
-    "Business",
-    "Branch",
-    "Owner",
-    "Settings",
-    "Products",
-    "Staff",
-    "Payments",
-    "M-PESA",
-    "Ready",
-];
-
-
-function normalisePhone(value: string) {
-    const cleaned = value
-        .replace(/[^\d+]/g, "")
-        .trim();
-
-    if (cleaned.startsWith("+254")) {
-        return cleaned;
-    }
-
-    if (cleaned.startsWith("254")) {
-        return `+${cleaned}`;
-    }
-
-    if (cleaned.startsWith("0")) {
-        return `+254${cleaned.slice(1)}`;
-    }
-
-    if (
-        cleaned.length === 9 &&
-        (cleaned.startsWith("7") ||
-            cleaned.startsWith("1"))
-    ) {
-        return `+254${cleaned}`;
-    }
-
-    return cleaned;
-}
+const steps = ["Business", "Products", "First sale"];
+const onboardingStages = [1, 5, 9];
+const starterProducts: Record<string, Array<{ name: string; price: string }>> = {
+    general_retail: [{ name: "Bottled water", price: "50" }, { name: "Bread", price: "70" }, { name: "Cooking oil 1L", price: "320" }],
+    supermarket: [{ name: "Bottled water", price: "50" }, { name: "Bread", price: "70" }, { name: "Milk 500ml", price: "65" }],
+    pharmacy: [{ name: "Pain relief tablets", price: "100" }, { name: "Vitamin C", price: "250" }, { name: "Hand sanitizer", price: "180" }],
+    restaurant: [{ name: "Tea", price: "50" }, { name: "Chai and mandazi", price: "100" }, { name: "Lunch plate", price: "350" }],
+    salon: [{ name: "Haircut", price: "300" }, { name: "Shampoo", price: "450" }, { name: "Hair treatment", price: "800" }],
+    hardware: [{ name: "Cement 50kg", price: "850" }, { name: "Nails 1kg", price: "250" }, { name: "Paint 4L", price: "1800" }],
+    wholesale: [{ name: "Bottled water (crate)", price: "500" }, { name: "Cooking oil (carton)", price: "3200" }, { name: "Sugar (50kg)", price: "8500" }],
+    fashion: [{ name: "T-shirt", price: "800" }, { name: "Jeans", price: "1800" }, { name: "Socks", price: "250" }],
+    electronics: [{ name: "USB cable", price: "500" }, { name: "Phone charger", price: "1200" }, { name: "Earphones", price: "900" }],
+    other: [{ name: "Item 1", price: "100" }, { name: "Item 2", price: "250" }, { name: "Item 3", price: "500" }],
+};
 
 
 export default function Onboarding() {
@@ -159,17 +139,8 @@ export default function Onboarding() {
             .then((settings) => {
                 if (cancelled) return;
                     setConfig(settings);
-                    setStep(
-                        Math.min(
-                            9,
-                            Math.max(
-                                1,
-                                settings
-                                    .business_settings
-                                    .onboarding_step,
-                            ),
-                        ),
-                    );
+                    const saved = settings.business_settings.onboarding_step;
+                    setStep(saved <= 1 ? 1 : saved <= 5 ? 5 : 9);
 
                     const defaultBranch = settings.branch?.id;
 
@@ -285,10 +256,7 @@ export default function Onboarding() {
     );
 
 
-    const requiredReady =
-        (readiness?.warehouses ?? 0) >= 1 &&
-        (readiness?.payment_methods ?? 0) >=
-            6;
+    const requiredReady = (readiness?.warehouses ?? 0) >= 1 && (readiness?.products ?? 0) >= 1;
 
 
     const readyCount =
@@ -328,6 +296,51 @@ export default function Onboarding() {
         );
     }
 
+    function applyBusinessPreset(key: string) {
+        const preset = getPreset(key);
+        if (!preset) return;
+        setConfig((current) => current ? {
+            ...current,
+            business: { ...current.business, business_type: key },
+            receipt_settings: { ...current.receipt_settings, ...preset.receipt },
+            tax_settings: { ...current.tax_settings, ...preset.tax },
+            cash_pos_settings: { ...current.cash_pos_settings, ...preset.cash },
+        } : current);
+    }
+
+    async function createStarterProducts() {
+        if (!config || !user?.business_id) return;
+        setSaving(true); setError(""); setSuccess("");
+        try {
+            const selected = config.business.business_type || "general_retail";
+            const definitions = starterProducts[selected] || starterProducts.other;
+            const [existingCategories, existingUnits, existingProducts] = await Promise.all([
+                categoryApi.list(), unitApi.list(), productApi.list({ page: 1, page_size: 500, status: "all" }),
+            ]);
+            const category = existingCategories.find((item) => item.name.toLowerCase() === "starter products")
+                || await categoryApi.create({ name: "Starter Products", is_active: true });
+            const unit = existingUnits.find((item) => item.abbreviation.toLowerCase() === "each")
+                || await unitApi.create({ name: "Each", abbreviation: "each", is_active: true });
+            const existingSkus = new Set(existingProducts.results.map((item) => item.sku.toLowerCase()));
+            for (const [index, item] of definitions.entries()) {
+                const sku = `START-${selected.toUpperCase()}-${index + 1}`;
+                if (existingSkus.has(sku.toLowerCase())) continue;
+                const payload: CreateProductPayload = {
+                    category: category.id, brand: null, unit: unit.id, name: item.name,
+                    sku, cost_price: "0", selling_price: item.price, wholesale_price: null,
+                    tax_rate: config.tax_settings.tax_enabled ? config.tax_settings.default_tax_rate : "0",
+                    track_stock: true, reorder_level: "0", is_active: true,
+                };
+                await productApi.create(payload);
+            }
+            const updated = await authApi.onboardingReadiness();
+            setReadiness(updated);
+            setSuccess("Starter products added. You can edit their names and prices in the product catalog.");
+        } catch (err: any) {
+            setError(err?.response?.data?.detail || "Could not create starter products. You can add them from the product catalog.");
+        } finally { setSaving(false); }
+    }
+
 
     async function saveStep(
         nextStep: number,
@@ -356,6 +369,9 @@ export default function Onboarding() {
 
                         tax_settings:
                             config.tax_settings,
+
+                        cash_pos_settings:
+                            config.cash_pos_settings,
 
                         business_settings: {
                             ...config.business_settings,
@@ -409,6 +425,10 @@ export default function Onboarding() {
             const updated =
                 await businessSettingsApi.update(
                     {
+                        business: config.business,
+                        receipt_settings: config.receipt_settings,
+                        tax_settings: config.tax_settings,
+                        cash_pos_settings: config.cash_pos_settings,
                         business_settings: {
                             ...config.business_settings,
 
@@ -429,7 +449,7 @@ export default function Onboarding() {
                 "Business setup completed.",
             );
 
-            navigate("/", {
+            navigate("/pos", {
                 replace: true,
             });
         } catch (err: any) {
@@ -448,9 +468,7 @@ export default function Onboarding() {
         const firstName =
             staff.first_name.trim();
 
-        const phone = normalisePhone(
-            staff.phone,
-        );
+        const phone = normaliseKenyanPhone(staff.phone);
 
         if (!firstName || !phone) {
             setError(
@@ -637,9 +655,7 @@ export default function Onboarding() {
                                     label,
                                     index,
                                 ) => {
-                                    const number =
-                                        index +
-                                        1;
+                                    const number = onboardingStages[index];
 
                                     const active =
                                         number ===
@@ -761,8 +777,8 @@ export default function Onboarding() {
 
                         {!config.business_settings.onboarding_completed && requiredReady && (
                             <div className="mb-6 flex flex-col gap-3 rounded-xl border border-brand-200 bg-brand-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                                <div><p className="font-semibold text-brand-900">Want to get started now?</p><p className="text-sm text-brand-800">Your business, default stock location and payment options are ready. Add products and invite staff later from the dashboard.</p></div>
-                                <button type="button" disabled={saving} onClick={() => void finishOnboarding()} className="min-h-11 shrink-0 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">Finish setup later</button>
+                                <div><p className="font-semibold text-brand-900">Ready for the first sale?</p><p className="text-sm text-brand-800">Your business has a stock location and at least one product. Staff, payment methods and M-PESA can be set up later.</p></div>
+                                <button type="button" disabled={saving} onClick={() => void finishOnboarding()} className="min-h-11 shrink-0 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">Start selling</button>
                             </div>
                         )}
 
@@ -793,6 +809,17 @@ export default function Onboarding() {
                                             )
                                         }
                                     />
+
+                                    <label className="block text-sm font-medium text-slate-700">
+                                        Business type
+                                        <select
+                                            value={config.business.business_type || "general_retail"}
+                                            onChange={(event) => applyBusinessPreset(event.target.value)}
+                                            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
+                                        >
+                                            {BUSINESS_PRESETS.map((preset) => <option key={preset.key} value={preset.key}>{preset.label}</option>)}
+                                        </select>
+                                    </label>
 
                                     <Field
                                         label="Phone"
@@ -1176,6 +1203,9 @@ export default function Onboarding() {
                                 />
 
                                 <div className="mt-5 flex flex-wrap gap-3">
+                                    <button type="button" onClick={() => void productApi.downloadImportTemplate()} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">Download CSV template</button>
+                                    <button type="button" onClick={() => navigate("/products/operations")} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">Import from Excel / CSV</button>
+                                    <button type="button" disabled={saving} onClick={() => void createStarterProducts()} className="rounded-lg border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-800 disabled:opacity-50">{saving ? "Creating…" : "Use starter products"}</button>
                                     <button
                                         type="button"
                                         onClick={() =>
@@ -1555,11 +1585,11 @@ export default function Onboarding() {
                             <>
                                 <StepTitle
                                     title="Ready to use DukaOS"
-                                    text="Review the operational requirements below. Optional items can be completed later."
+                                    text="Your products are ready. Next, open the register and make your first sale. Staff, payments and M-PESA can be finished from the dashboard checklist."
                                 />
 
                                 <div className="grid gap-3 sm:grid-cols-2">
-                                    {requirements.map(
+                                    {requirements.filter((item) => !["Default payment methods", "Staff accounts", "M-PESA"].includes(item.label)).map(
                                         (
                                             item,
                                         ) => (
@@ -1607,7 +1637,7 @@ export default function Onboarding() {
                                         </p>
                                     </div>
                                 ) : (
-                                    <button
+                                        <button
                                         type="button"
                                         disabled={
                                             saving ||
@@ -1618,8 +1648,7 @@ export default function Onboarding() {
                                         }
                                         className="mt-6 rounded-xl bg-brand-600 px-6 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
                                     >
-                                        Finish
-                                        setup
+                                        Go to first sale
                                     </button>
                                 )}
                             </>
@@ -1634,12 +1663,7 @@ export default function Onboarding() {
                                     saving
                                 }
                                 onClick={() =>
-                                    setStep(
-                                        Math.max(
-                                            1,
-                                            step - 1,
-                                        ),
-                                    )
+                                    setStep(onboardingStages[Math.max(0, onboardingStages.indexOf(step) - 1)])
                                 }
                                 className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-40"
                             >
@@ -1647,8 +1671,7 @@ export default function Onboarding() {
                             </button>
 
                             <div className="flex flex-wrap gap-2">
-                                {step <
-                                    9 && (
+                                {step < 9 && (
                                     <button
                                         type="button"
                                         disabled={
@@ -1656,11 +1679,7 @@ export default function Onboarding() {
                                         }
                                         onClick={() =>
                                             void saveStep(
-                                                Math.min(
-                                                    9,
-                                                    step +
-                                                        1,
-                                                ),
+                                                onboardingStages[onboardingStages.indexOf(step) + 1],
                                             )
                                         }
                                         className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"

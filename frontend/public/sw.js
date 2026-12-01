@@ -3,8 +3,11 @@ const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [
+  "/",
   OFFLINE_URL,
   "/manifest.webmanifest",
+  "/fonts/inter-latin.woff2",
+  "/fonts/inter-latin-ext.woff2",
   "/icons/dukaos-192.png",
   "/icons/dukaos-512.png",
   "/icons/dukaos-maskable-512.png",
@@ -50,9 +53,27 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(async () => {
-        return (await caches.match(OFFLINE_URL)) || Response.error();
-      }),
+      (async () => {
+        const cache = await caches.open(RUNTIME_CACHE);
+        try {
+          const response = await fetch(request);
+          if (response.ok && response.type === "basic") {
+            if (url.pathname === "/") {
+              await cache.put(new URL("/__dukaos_app_shell__", self.location.origin), response.clone());
+            } else if (url.pathname === "/pos" || url.pathname === "/pos/") {
+              await cache.put(new URL("/__dukaos_last_pos__", self.location.origin), response.clone());
+            }
+          }
+          return response;
+        } catch {
+          if (url.pathname === "/pos" || url.pathname === "/pos/") {
+            const lastPos = await cache.match(new URL("/__dukaos_last_pos__", self.location.origin));
+            if (lastPos) return lastPos;
+          }
+          const shell = await cache.match(new URL("/__dukaos_app_shell__", self.location.origin));
+          return shell || (await caches.match(OFFLINE_URL)) || Response.error();
+        }
+      })(),
     );
     return;
   }

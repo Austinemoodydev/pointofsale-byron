@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from accounts.services import onboard_business
+from accounts.models import UserAccessProfile
 from accounting.models import JournalEntry
 from accounting.services import create_default_chart_of_accounts
 from businesses.models import CashPOSSettings
@@ -1249,6 +1250,7 @@ class SaleDiscountApprovalWorkflowTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+
     def test_manager_approval_can_be_consumed_exactly_once(self):
         sale_id, item_id = self.create_sale("DISC-APPROVED")
         requested = self.request_approval(sale_id, item_id)
@@ -1308,6 +1310,70 @@ class SaleDiscountApprovalWorkflowTests(TestCase):
         )
         response = self.request_approval(sale_id, item_id)
         self.assertEqual(response.status_code, 400)
+
+
+class PromotionWorkflowTests(TestCase):
+    def setUp(self):
+        self.tenant = onboard_business(
+            business_name="Promotion Shop", owner_first_name="Owner",
+            owner_last_name="Offers", phone="0755222201", password="TestPass123",
+        )
+        self.cashier = get_user_model().objects.create_user(
+            username="0755222202", phone="0755222202", password="TestPass123",
+            business=self.tenant["business"], branch=self.tenant["branch"], role="cashier",
+            can_apply_discount=False,
+        )
+        UserAccessProfile.objects.create(user=self.cashier, permissions={"offers.manage": True})
+        CashierShift.objects.create(
+            business=self.tenant["business"], branch=self.tenant["branch"],
+            cashier=self.cashier, opened_by=self.tenant["owner"], shift_date=timezone.localdate(),
+        )
+        category = Category.objects.create(business=self.tenant["business"], name="Offers")
+        unit = Unit.objects.create(business=self.tenant["business"], name="Each", abbreviation="ea")
+        self.product = Product.objects.create(
+            business=self.tenant["business"], category=category, unit=unit,
+            name="Promotion Product", sku="PROMO-1", selling_price=100,
+        )
+        record_stock_transaction(
+            business=self.tenant["business"], branch=self.tenant["branch"],
+            warehouse=self.tenant["warehouse"], product=self.product,
+            transaction_type="opening", quantity=10, created_by=self.tenant["owner"],
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.cashier)
+
+    def test_granted_cashier_can_create_and_apply_valid_promotion_only(self):
+        created = self.client.post("/api/v1/pos-sales/promotions/", {
+            "name": "Ten percent off", "product": self.product.id,
+            "branch": None, "discount_type": "percentage", "discount_value": "10.00",
+            "is_active": True,
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        promotion_id = created.data["id"]
+
+        sale = self.client.post("/api/v1/pos-sales/create/", {
+            "business": self.tenant["business"].id, "branch": self.tenant["branch"].id,
+            "sale_number": "PROMOTION-VALID",
+        }, format="json")
+        item_response = self.client.post(
+            f"/api/v1/pos-sales/{sale.data['id']}/add-item/",
+            {"product_id": self.product.id, "quantity": "2"}, format="json",
+        )
+        item_id = item_response.data["items"][0]["id"]
+        applied = self.client.post(
+            f"/api/v1/pos-sales/{sale.data['id']}/discounts/",
+            {"discounts": [{"item_id": item_id, "amount": "20.00", "promotion_id": promotion_id}]},
+            format="json",
+        )
+        self.assertEqual(applied.status_code, 200, applied.data)
+        self.assertEqual(applied.data["discount"], "20.00", applied.data)
+
+        forged = self.client.post(
+            f"/api/v1/pos-sales/{sale.data['id']}/discounts/",
+            {"discounts": [{"item_id": item_id, "amount": "25.00", "promotion_id": promotion_id}]},
+            format="json",
+        )
+        self.assertEqual(forged.status_code, 400)
 
 
 class SaleReceiptSecurityWorkflowTests(TestCase):

@@ -19,7 +19,7 @@ from accounting.services import (
     post_sale_to_accounting,
 )
 
-from .models import Sale, SaleItem, SalePayment, PaymentSettlement, PaymentAuditLog, SaleReturn, SaleReturnItem, RefundPayment, SalesExchange, ReturnPolicy, SalesReturnAuditLog, CashierClosing, CashierShift, CashDrawerMovement, BranchBusinessDay, BranchBusinessDayAuditLog, MpesaConfiguration, MpesaReconciliation, MpesaSTKRequest, OfflineSaleSyncReview, PaymentMethod, SaleDiscountApproval, SalePriceOverrideApproval, SalePaymentOverrideApproval
+from .models import Sale, SaleItem, SalePayment, PaymentSettlement, PaymentAuditLog, SaleReturn, SaleReturnItem, RefundPayment, SalesExchange, ReturnPolicy, SalesReturnAuditLog, CashierClosing, CashierShift, CashDrawerMovement, BranchBusinessDay, BranchBusinessDayAuditLog, MpesaConfiguration, MpesaReconciliation, MpesaSTKRequest, OfflineSaleSyncReview, PaymentMethod, SaleDiscountApproval, SalePriceOverrideApproval, SalePaymentOverrideApproval, Promotion
 from inventory.services import record_stock_transaction
 from customers.models import CustomerCreditOverride, CustomerDebtTransaction
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -2761,7 +2761,7 @@ def add_sale_item(
 
 @transaction.atomic
 def apply_sale_discounts(*, sale, discounts, applied_by, approval_id=None):
-    sale = Sale.objects.select_for_update().prefetch_related("items", "payments").get(pk=sale.pk)
+    sale = Sale.objects.select_for_update().prefetch_related("payments").get(pk=sale.pk)
     ensure_business_day_open(
         business=sale.business,
         branch=sale.branch,
@@ -2776,8 +2776,42 @@ def apply_sale_discounts(*, sale, discounts, applied_by, approval_id=None):
         raise ValidationError("You do not have access to this branch.")
     from accounts.permissions import validate_sale_discount_permission
     approval = None
+    manual_discounts = []
+    now = timezone.now()
+    sale_items = {item.id: item for item in sale.items.select_for_update().all()}
+    for data in discounts:
+        amount = Decimal(str(data["amount"])).quantize(Decimal("0.01"))
+        promotion_id = data.get("promotion_id")
+        if promotion_id is None:
+            if amount > 0:
+                manual_discounts.append({"item_id": data["item_id"], "amount": amount})
+            continue
+        item = sale_items.get(data["item_id"])
+        promotion = Promotion.objects.filter(
+            pk=promotion_id,
+            business_id=sale.business_id,
+            product_id=item.product_id if item else None,
+            is_active=True,
+        ).filter(Q(branch__isnull=True) | Q(branch_id=sale.branch_id)).filter(
+            Q(starts_at__isnull=True) | Q(starts_at__lte=now)
+        ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now)).first()
+        if not item or not promotion:
+            raise ValidationError("This promotion is no longer valid for the sale item.")
+        gross = (item.quantity * item.unit_price).quantize(Decimal("0.01"))
+        expected = money(
+            gross * promotion.discount_value / Decimal("100")
+            if promotion.discount_type == "percentage"
+            else item.quantity * promotion.discount_value
+        )
+        expected = min(expected, gross)
+        if amount < expected:
+            raise ValidationError("The promotion discount does not match the configured offer.")
+        remainder = amount - expected
+        if remainder > 0:
+            manual_discounts.append({"item_id": item.id, "amount": remainder})
     try:
-        validate_sale_discount_permission(user=applied_by, sale=sale, discounts=discounts)
+        if manual_discounts:
+            validate_sale_discount_permission(user=applied_by, sale=sale, discounts=manual_discounts)
     except ValidationError:
         if not approval_id:
             raise
@@ -2798,7 +2832,6 @@ def apply_sale_discounts(*, sale, discounts, applied_by, approval_id=None):
             raise ValidationError("The discount percentage no longer matches the approved request.")
     if sale.is_held:
         raise ValidationError("Resume the held sale before applying discounts.")
-    sale_items = {item.id: item for item in sale.items.select_for_update().all()}
     supplied_ids = set()
     for data in discounts:
         item_id = data["item_id"]

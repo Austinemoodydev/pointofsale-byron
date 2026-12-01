@@ -480,6 +480,7 @@ export interface CurrentUser {
     discount_unlimited: boolean;
     max_discount_percentage: string;
     onboarding_completed: boolean;
+    permissions: Record<string, boolean>;
 }
 
 export interface PlatformTenant { id:number; name:string; trading_name:string|null; email:string|null; phone:string; is_active:boolean; created_at:string; branches:number; users:number; active_users:number; status:"trial"|"active"|"past_due"|"suspended"; plan_name:string; trial_ends_at:string|null; subscription_ends_at:string|null; suspension_reason:string; internal_note:string; }
@@ -518,6 +519,14 @@ export interface Salesperson {
 }
 
 export interface StaffPermission { key: string; label: string; group: string; }
+export interface Promotion { id: number; name: string; business: number; branch: number | null; branch_name: string | null; product: number; product_name: string; discount_type: "percentage" | "fixed"; discount_value: string; starts_at: string | null; ends_at: string | null; is_active: boolean; created_at: string; updated_at: string; }
+export type PromotionInput = Pick<Promotion, "name" | "branch" | "product" | "discount_type" | "discount_value" | "starts_at" | "ends_at" | "is_active">;
+export const promotionApi = {
+    list: async (active = false): Promise<Promotion[]> => (await api.get<Promotion[]>("/pos-sales/promotions/", { params: active ? { active: "true" } : undefined })).data,
+    create: async (input: PromotionInput): Promise<Promotion> => (await api.post<Promotion>("/pos-sales/promotions/", input)).data,
+    update: async (id: number, input: Partial<PromotionInput>): Promise<Promotion> => (await api.patch<Promotion>(`/pos-sales/promotions/${id}/`, input)).data,
+    remove: async (id: number): Promise<void> => { await api.delete(`/pos-sales/promotions/${id}/`); },
+};
 export interface StaffSession { id: number; ip_address: string | null; user_agent: string; created_at: string; last_seen_at: string; revoked_at: string | null; }
 export interface StaffAudit { id: number; action: string; changes: Record<string, unknown>; actor: string; ip_address: string | null; created_at: string; }
 
@@ -2878,7 +2887,7 @@ export const posSalesApi = {
     },
     applyDiscounts: async (
         saleId: number,
-        discounts: { item_id: number; amount: string }[],
+        discounts: { item_id: number; amount: string; promotion_id?: number }[],
         approvalId?: number | null,
     ): Promise<Sale> => {
         const { data } = await api.post<Sale>(`/pos-sales/${saleId}/discounts/`, {
@@ -2889,7 +2898,7 @@ export const posSalesApi = {
     },
     requestDiscountApproval: async (
         saleId: number,
-        discounts: { item_id: number; amount: string }[],
+        discounts: { item_id: number; amount: string; promotion_id?: number }[],
         reason: string,
     ): Promise<SaleDiscountApproval> => {
         const { data } = await api.post<SaleDiscountApproval>(

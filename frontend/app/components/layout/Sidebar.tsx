@@ -12,6 +12,7 @@ import {
     FileBarChart,
     LayoutDashboard,
     Package,
+    Percent,
     ScanLine,
     Settings,
     ShieldCheck,
@@ -35,6 +36,7 @@ type NavigationItem = {
     name: string;
     path: string;
     roles: Role[];
+    permission?: string;
 };
 
 const allManagement: Role[] = [
@@ -88,6 +90,7 @@ const navigation: NavigationItem[] = [
             "salesperson",
         ],
     },
+    { name: "Promotions", path: "/promotions", roles: ["owner", "admin", "manager", "accountant", "cashier", "stock_keeper", "salesperson"], permission: "offers.manage" },
     {
         name: "Purchases",
         path: "/suppliers",
@@ -142,6 +145,7 @@ const navigation: NavigationItem[] = [
 const navigationIcons: Record<string, LucideIcon> = {
     "/": LayoutDashboard,
     "/products": Package,
+    "/promotions": Percent,
     "/inventory": Boxes,
     "/pos": ScanLine,
     "/sales": ShoppingCart,
@@ -161,7 +165,7 @@ const navigationGroups = [
     },
     {
         name: "Sell",
-        paths: ["/pos", "/sales", "/customers"],
+        paths: ["/pos", "/sales", "/promotions", "/customers"],
     },
     {
         name: "Stock",
@@ -217,7 +221,7 @@ export default function Sidebar({
         navigation.filter((item) =>
             item.roles.includes(
                 user?.role as Role,
-            ),
+            ) && (!item.permission || user?.role === "owner" || user?.role === "admin" || Boolean(user?.permissions?.[item.permission])),
         );
 
     return (

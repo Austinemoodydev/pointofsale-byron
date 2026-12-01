@@ -3,14 +3,15 @@ import { RefreshCw, WifiOff } from "lucide-react";
 import { usePWA } from "../../context/PWAContext";
 
 export function PWAStatus() {
-    const { applyUpdate, isOnline, updateAvailable } = usePWA();
+    const { applyUpdate, isOnline, updateAvailable, offlineQueueCount } = usePWA();
 
     return (
         <>
             {!isOnline && (
                 <div className="pwa-offline-banner" role="status">
                     <WifiOff size={15} aria-hidden="true" />
-                    You’re offline. Live business data is temporarily unavailable.
+                    You are offline. You can keep selling; sales will sync when you reconnect.
+                    {offlineQueueCount > 0 && <span className="font-semibold"> {offlineQueueCount} queued {offlineQueueCount === 1 ? "sale" : "sales"}.</span>}
                 </div>
             )}
 

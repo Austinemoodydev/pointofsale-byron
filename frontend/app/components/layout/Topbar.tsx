@@ -14,6 +14,7 @@ import { useAuth } from "../../context/AuthContext";
 import { humanRole } from "../../lib/format";
 import { businessSettingsApi, paymentSettlementApi, reportApi } from "../../lib/api";
 import { PWAInstallButton } from "../pwa/PWAInstallButton";
+import { usePWA } from "../../context/PWAContext";
 
 type TopbarProps = {
     onMenuClick?: () => void;
@@ -25,6 +26,7 @@ export default function Topbar({
     menuExpanded = false,
 }: TopbarProps) {
     const navigate = useNavigate();
+    const { isOnline, offlineQueueCount, syncingOfflineCount } = usePWA();
 
     const {
         user,
@@ -181,6 +183,10 @@ export default function Topbar({
             </div>
 
             <div className="topbar-actions">
+                <span className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${!isOnline ? "bg-amber-50 text-amber-800" : offlineQueueCount > 0 ? "bg-blue-50 text-blue-800" : "bg-emerald-50 text-emerald-800"}`} role="status" aria-live="polite">
+                    <span className={`size-2 rounded-full ${!isOnline ? "bg-amber-500" : offlineQueueCount > 0 ? "bg-blue-500" : "bg-emerald-500"}`} aria-hidden="true" />
+                    {!isOnline ? "Offline" : offlineQueueCount > 0 ? `Syncing ${syncingOfflineCount || offlineQueueCount}` : "All synced"}
+                </span>
                 <PWAInstallButton />
 
                 <div className="branch-selector" aria-label={`Current branch: ${branchName}`}>

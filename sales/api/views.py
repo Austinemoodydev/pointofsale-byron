@@ -8,14 +8,15 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 from rest_framework import generics, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from sales.models import Sale, SalePayment, PaymentSettlement, PaymentAuditLog, PaymentProviderConfiguration, SettlementImport, SettlementImportRow, PaymentDispute, SaleDiscountApproval, SalePriceOverrideApproval, SalePaymentOverrideApproval, SaleReceiptPrintLog, OfflineSaleSyncReview
-from accounts.models import User
+from sales.models import Sale, SalePayment, PaymentSettlement, PaymentAuditLog, PaymentProviderConfiguration, SettlementImport, SettlementImportRow, PaymentDispute, SaleDiscountApproval, SalePriceOverrideApproval, SalePaymentOverrideApproval, SaleReceiptPrintLog, OfflineSaleSyncReview, Promotion
+from accounts.models import User, UserAccessProfile
 from businesses.models import Business, Branch
 from products.models import Product, ProductVariant
 from customers.models import Customer
@@ -47,6 +48,7 @@ from .serializers import (
     FailPaymentSettlementSerializer,
     PaymentAuditLogSerializer,
     PaymentProviderConfigurationSerializer, SettlementImportSerializer, PaymentDisputeSerializer,
+    PromotionSerializer,
 )
 
 class PaymentProviderListCreateAPIView(APIView):
@@ -992,6 +994,70 @@ class ApplySaleDiscountAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(SaleSerializer(sale).data)
+
+
+def _has_promotion_management_access(user):
+    if user.role in {"owner", "admin"}:
+        return True
+    profile = UserAccessProfile.objects.filter(user=user).only("permissions").first()
+    return bool(profile and profile.permissions.get("offers.manage"))
+
+
+class PromotionListCreateAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        rows = Promotion.objects.filter(business_id=request.user.business_id).select_related("product", "branch")
+        if not _has_promotion_management_access(request.user) or request.query_params.get("active") == "true":
+            now = timezone.now()
+            rows = rows.filter(is_active=True).filter(Q(starts_at__isnull=True) | Q(starts_at__lte=now)).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now)).filter(Q(branch__isnull=True) | Q(branch_id=request.user.branch_id))
+        return Response(PromotionSerializer(rows, many=True).data)
+
+    def post(self, request):
+        if not _has_promotion_management_access(request.user):
+            return Response({"detail": "You do not have permission to manage promotions."}, status=403)
+        serializer = PromotionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        product = serializer.validated_data["product"]
+        branch = serializer.validated_data.get("branch")
+        if product.business_id != request.user.business_id or (branch and branch.business_id != request.user.business_id):
+            return Response({"detail": "Choose a product and branch from your business."}, status=400)
+        try:
+            promotion = serializer.save(business=request.user.business, created_by=request.user)
+        except DjangoValidationError as exc:
+            return Response({"detail": exc.messages}, status=400)
+        return Response(PromotionSerializer(promotion).data, status=201)
+
+
+class PromotionDetailAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, promotion_id):
+        if not _has_promotion_management_access(request.user):
+            return Response({"detail": "You do not have permission to manage promotions."}, status=403)
+        promotion = Promotion.objects.filter(pk=promotion_id, business_id=request.user.business_id).first()
+        if not promotion:
+            return Response({"detail": "Promotion not found."}, status=404)
+        serializer = PromotionSerializer(promotion, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        product = serializer.validated_data.get("product", promotion.product)
+        branch = serializer.validated_data.get("branch", promotion.branch)
+        if product.business_id != request.user.business_id or (branch and branch.business_id != request.user.business_id):
+            return Response({"detail": "Choose a product and branch from your business."}, status=400)
+        try:
+            promotion = serializer.save()
+        except DjangoValidationError as exc:
+            return Response({"detail": exc.messages}, status=400)
+        return Response(PromotionSerializer(promotion).data)
+
+    def delete(self, request, promotion_id):
+        if not _has_promotion_management_access(request.user):
+            return Response({"detail": "You do not have permission to manage promotions."}, status=403)
+        promotion = Promotion.objects.filter(pk=promotion_id, business_id=request.user.business_id).first()
+        if not promotion:
+            return Response({"detail": "Promotion not found."}, status=404)
+        promotion.delete()
+        return Response(status=204)
 
 
 class RequestSaleDiscountApprovalAPIView(APIView):

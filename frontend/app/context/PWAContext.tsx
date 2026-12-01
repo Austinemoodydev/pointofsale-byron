@@ -8,6 +8,7 @@ import {
     useState,
     type ReactNode,
 } from "react";
+import { getOfflineSales } from "../lib/offline-db";
 
 interface BeforeInstallPromptEvent extends Event {
     prompt: () => Promise<void>;
@@ -22,6 +23,8 @@ interface PWAContextValue {
     isInstalled: boolean;
     isOnline: boolean;
     updateAvailable: boolean;
+    offlineQueueCount: number;
+    syncingOfflineCount: number;
     install: () => Promise<boolean>;
     applyUpdate: () => void;
 }
@@ -43,6 +46,7 @@ export function PWAProvider({ children }: { children: ReactNode }) {
     const [isInstalled, setIsInstalled] = useState(isStandalone);
     const [isOnline, setIsOnline] = useState(true);
     const [updateAvailable, setUpdateAvailable] = useState(false);
+    const [offlineQueue, setOfflineQueue] = useState<{ status: string }[]>([]);
     const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
     const refreshingRef = useRef(false);
 
@@ -71,6 +75,22 @@ export function PWAProvider({ children }: { children: ReactNode }) {
             window.removeEventListener("online", handleOnline);
             window.removeEventListener("offline", handleOffline);
         };
+    }, []);
+
+    useEffect(() => {
+        if (typeof indexedDB === "undefined") return;
+        let cancelled = false;
+        const refreshQueue = async () => {
+            try {
+                const sales = await getOfflineSales();
+                if (!cancelled) setOfflineQueue(sales.filter((sale) => ["pending", "syncing", "failed", "review"].includes(sale.status)));
+            } catch {
+                if (!cancelled) setOfflineQueue([]);
+            }
+        };
+        void refreshQueue();
+        const timer = window.setInterval(() => void refreshQueue(), 2500);
+        return () => { cancelled = true; window.clearInterval(timer); };
     }, []);
 
     useEffect(() => {
@@ -160,10 +180,12 @@ export function PWAProvider({ children }: { children: ReactNode }) {
             isInstalled,
             isOnline,
             updateAvailable,
+            offlineQueueCount: offlineQueue.length,
+            syncingOfflineCount: offlineQueue.filter((sale) => sale.status === "syncing").length,
             install,
             applyUpdate,
         }),
-        [applyUpdate, install, installPrompt, isInstalled, isOnline, updateAvailable],
+        [applyUpdate, install, installPrompt, isInstalled, isOnline, offlineQueue, updateAvailable],
     );
 
     return <PWAContext.Provider value={value}>{children}</PWAContext.Provider>;

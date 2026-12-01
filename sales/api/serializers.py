@@ -3,7 +3,7 @@ from django.db.models import Sum
 
 from rest_framework import serializers
 
-from sales.models import Sale, SaleItem, SalePayment, PaymentSettlement, PaymentAuditLog, PaymentProviderConfiguration, SettlementImport, PaymentDispute, SaleDiscountApproval, SalePriceOverrideApproval, SalePaymentOverrideApproval, SaleReceiptPrintLog, OfflineSaleSyncReview
+from sales.models import Sale, SaleItem, SalePayment, PaymentSettlement, PaymentAuditLog, PaymentProviderConfiguration, SettlementImport, PaymentDispute, SaleDiscountApproval, SalePriceOverrideApproval, SalePaymentOverrideApproval, SaleReceiptPrintLog, OfflineSaleSyncReview, Promotion
 
 
 class SalePaymentSerializer(serializers.ModelSerializer):
@@ -511,8 +511,23 @@ class ApplySaleDiscountSerializer(serializers.Serializer):
                 amount = field.to_internal_value(discount.get("amount"))
             except serializers.ValidationError:
                 raise serializers.ValidationError("Invalid discount amount.")
-            cleaned.append({"item_id": item_id, "amount": amount})
+            promotion_id = discount.get("promotion_id")
+            try:
+                promotion_id = int(promotion_id) if promotion_id is not None else None
+            except (TypeError, ValueError):
+                raise serializers.ValidationError("Invalid promotion ID.")
+            cleaned.append({"item_id": item_id, "amount": amount, "promotion_id": promotion_id})
         return cleaned
+
+
+class PromotionSerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(source="product.name", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True, allow_null=True)
+
+    class Meta:
+        model = Promotion
+        fields = ["id", "name", "business", "branch", "branch_name", "product", "product_name", "discount_type", "discount_value", "starts_at", "ends_at", "is_active", "created_at", "updated_at"]
+        read_only_fields = ["id", "business", "branch_name", "product_name", "created_at", "updated_at"]
 
 
 class SaleDiscountApprovalRequestSerializer(serializers.Serializer):
