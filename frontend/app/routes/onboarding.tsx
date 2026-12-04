@@ -630,14 +630,12 @@ export default function Onboarding() {
                             </span>
                         </div>
 
-                        <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
-                            <div
-                                className="h-full rounded-full bg-brand-600 transition-all"
-                                style={{
-                                    width: `${progress}%`,
-                                }}
-                            />
-                        </div>
+                        <progress
+                            className="setup-progress mt-2"
+                            value={progress}
+                            max={100}
+                            aria-label={`Operational readiness ${progress}%`}
+                        />
                     </div>
                 </header>
 

@@ -2434,8 +2434,8 @@ export default function POS() {
         const business = businessConfig?.business;
         const receipt = businessConfig?.receipt_settings;
         const paperSize = receipt?.paper_size || "80mm";
-        const receiptWidth = paperSize === "58mm" ? "58mm" : paperSize === "a4" ? "210mm" : "80mm";
-        const printWidth = paperSize === "58mm" ? "52mm" : paperSize === "a4" ? "190mm" : "72mm";
+        const receiptPaperClass =
+            paperSize === "58mm" ? "receipt-paper-58mm" : paperSize === "a4" ? "receipt-paper-a4" : "receipt-paper-80mm";
 
         const itemRows = sale.items
             .map((item) => {
@@ -2489,34 +2489,9 @@ export default function POS() {
             <head>
                 <title>Receipt - ${escapeHtml(sale.sale_number)}</title>
                 <meta charset="UTF-8" />
-                <style>
-                    * { box-sizing: border-box; }
-                    body { margin: 0; padding: 16px; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; font-size: 13px; }
-                    .receipt { width: 100%; max-width: ${receiptWidth}; margin: 0 auto; }
-                    .center { text-align: center; }
-                    .business-name { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
-                    .subtitle { font-size: 12px; }
-                    .reprint { margin-top: 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
-                    .receipt-status { margin-top: 6px; padding: 4px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; text-align: center; }
-                    .partially-returned { background: #fff7d6; } .refunded { background: #ffe5e5; } .voided { background: #e5e7eb; }
-                    .receipt-watermark { margin: 10px 0; text-align: center; font-size: 24px; font-weight: 800; letter-spacing: 3px; }
-                    .divider { border-top: 1px dashed #111; margin: 12px 0; }
-                    .meta { line-height: 1.6; }
-                    .item { margin-bottom: 12px; }
-                    .item-name { font-weight: 700; }
-                    .variant, .sku, .reference { margin-top: 2px; font-size: 11px; }
-                    .item-line, .row { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
-                    .small { font-size: 11px; }
-                    .total { font-size: 17px; font-weight: 700; margin-top: 6px; }
-                    .footer { margin-top: 18px; text-align: center; font-size: 11px; line-height: 1.5; }
-                    @media print {
-                        @page { size: ${receiptWidth} auto; margin: 4mm; }
-                        body { padding: 0; }
-                        .receipt { width: ${printWidth}; }
-                    }
-                </style>
+                <link rel="stylesheet" href="/print-reports.css" />
             </head>
-            <body>
+            <body class="print-report--receipt ${receiptPaperClass}">
                 <div class="receipt">
                     <div class="center">${receipt?.show_business_name !== false ? `<div class="business-name">${escapeHtml(business?.trading_name || business?.name || "DukaOS POS")}</div>` : ""}${receipt?.show_phone && business?.phone ? `<div>${escapeHtml(business.phone)}</div>` : ""}${receipt?.show_address && business?.address ? `<div>${escapeHtml(business.address)}</div>` : ""}<div class="subtitle">Sales Receipt</div>${sale.receipt_status !== "COMPLETED" ? `<div class="receipt-status ${sale.receipt_status.toLowerCase().replaceAll(" ", "-")}">${escapeHtml(sale.receipt_status)}</div>` : ""}${isReprint ? `<div class="reprint">REPRINT #${reprintNumber}</div>` : ""}</div>
                     ${sale.receipt_status === "VOIDED" ? `<div class="receipt-watermark">VOIDED</div>` : ""}
@@ -2547,7 +2522,7 @@ export default function POS() {
                     <div class="divider"></div>
                     <div class="footer"><strong>${escapeHtml(receipt?.receipt_footer || "Thank you for your purchase")}</strong><br />Powered by DukaOS</div>
                 </div>
-                <script>window.onload = function () { window.print(); };</script>
+                <script src="/print-on-load.js"></script>
             </body>
             </html>`);
         receiptWindow.document.close();

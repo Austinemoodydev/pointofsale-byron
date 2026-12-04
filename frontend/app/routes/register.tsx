@@ -6,6 +6,7 @@ import { LegalLinks } from "../components/legal/LegalPage";
 import { useAuth } from "../context/AuthContext";
 import { Field as UIField } from "../components/ui/Field";
 import { PasswordVisibilityToggle } from "../components/ui/PasswordVisibilityToggle";
+import { normaliseKenyanPhone } from "../lib/format";
 
 export default function Register() {
     const navigate = useNavigate();
@@ -35,6 +36,7 @@ export default function Register() {
         const value = form[name as keyof typeof form];
         let message = "";
         if (["first_name", "phone", "business_name"].includes(name) && !value.trim()) message = "This field is required.";
+        else if (name === "phone" && !normaliseKenyanPhone(value)) message = "Enter a valid Kenyan mobile number, e.g. 0712 345 678.";
         else if (name === "password" && value.length < 8) message = "Use at least 8 characters.";
         else if (name === "confirm_password" && value !== form.password) message = "Passwords do not match.";
         setFieldErrors((current) => ({ ...current, [name]: message }));
@@ -140,7 +142,7 @@ export default function Register() {
                         </h1>
 
                         <p className="mt-2 text-sm text-slate-500">
-                            Set up your business and start managing it from one place.
+                            Start with your mobile number and shop name. Add stock and connect M-PESA during guided setup.
                         </p>
                     </div>
 
@@ -186,13 +188,14 @@ export default function Register() {
                                 />
 
                                 <Field
-                                    label="Phone number"
+                                    label="Mobile number (used to sign in)"
                                     name="phone"
                                     error={fieldErrors.phone} onBlur={() => validateField("phone")}
                                     type="tel"
                                     value={form.phone}
                                     onChange={updateField}
-                                    placeholder="07XXXXXXXX"
+                                    placeholder="0712 345 678"
+                                    hint="Kenyan numbers beginning 07, 01 or +254 are accepted."
                                     required
                                 />
 
@@ -330,6 +333,7 @@ interface FieldProps {
     type?: string;
     value: string;
     placeholder?: string;
+    hint?: string;
     required?: boolean;
     error?: string;
     onBlur?: () => void;
@@ -344,10 +348,20 @@ function Field({
     type = "text",
     value,
     placeholder,
+    hint,
     required = false,
     error,
     onBlur,
     onChange,
 }: FieldProps) {
-    return <UIField id={name} label={label} required={required} error={error}><input id={name} name={name} type={type} value={value} placeholder={placeholder} onChange={onChange} onBlur={onBlur} required={required} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 caret-slate-900 placeholder:text-slate-500 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10 disabled:bg-slate-100 disabled:text-slate-500" /></UIField>;
+    const autoComplete = name === "first_name"
+        ? "given-name"
+        : name === "last_name"
+          ? "family-name"
+          : name === "phone"
+            ? "tel"
+            : name === "business_name"
+              ? "organization"
+              : undefined;
+    return <UIField id={name} label={label} required={required} error={error} hint={hint}><input id={name} name={name} type={type} inputMode={name === "phone" ? "tel" : undefined} autoComplete={autoComplete} value={value} placeholder={placeholder} onChange={onChange} onBlur={onBlur} required={required} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 caret-slate-900 placeholder:text-slate-500 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10 disabled:bg-slate-100 disabled:text-slate-500" /></UIField>;
 }

@@ -1,0 +1,288 @@
+* {
+  box-sizing: border-box;
+}
+
+body.print-report {
+  padding: 32px;
+  color: #0f172a;
+  font-family: Arial, sans-serif;
+}
+
+.print-report h1 {
+  margin-bottom: 4px;
+}
+
+.print-report .muted {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.print-report .summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 24px 0;
+}
+
+.print-report .card {
+  padding: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.print-report table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.print-report th,
+.print-report td {
+  padding: 10px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  font-size: 13px;
+}
+
+.print-report th {
+  background: #f8fafc;
+}
+
+.print-report .text-right {
+  text-align: right;
+}
+
+.print-report .footer {
+  margin-top: 30px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.print-report--commission table {
+  margin-top: 24px;
+}
+
+.print-report--commission .summary {
+  margin-top: 24px;
+}
+
+.print-report--z-report {
+  padding: 30px !important;
+  color: #111 !important;
+  page: z-report;
+}
+
+.print-report--z-report .muted {
+  color: #666;
+}
+
+.print-report--z-report table {
+  margin-top: 20px;
+}
+
+.print-report--z-report td,
+.print-report--z-report th {
+  border-bottom-color: #ddd;
+}
+
+.print-report--z-report .total {
+  font-weight: bold;
+}
+
+.print-report--z-report .section {
+  margin-top: 28px;
+}
+
+.print-report--return-receipt {
+  padding: 30px !important;
+}
+
+.print-report--return-receipt .summary {
+  margin: 20px 0;
+  gap: 10px;
+}
+
+.print-report--return-receipt .card {
+  padding: 12px;
+}
+
+.print-report--return-receipt table {
+  margin-top: 15px;
+}
+
+.print-report--receipt {
+  margin: 0;
+  padding: 16px;
+  color: #111;
+  background: #fff;
+  font-size: 13px;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.receipt {
+  width: 100%;
+  margin: 0 auto;
+}
+
+.receipt-paper-58mm .receipt {
+  max-width: 58mm;
+}
+
+.receipt-paper-80mm .receipt {
+  max-width: 80mm;
+}
+
+.receipt-paper-a4 .receipt {
+  max-width: 210mm;
+}
+
+.receipt .center {
+  text-align: center;
+}
+
+.receipt .business-name {
+  margin-bottom: 4px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.receipt .subtitle {
+  font-size: 12px;
+}
+
+.receipt .reprint {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.receipt .receipt-status {
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.receipt .partially-returned {
+  background: #fff7d6;
+}
+
+.receipt .refunded {
+  background: #ffe5e5;
+}
+
+.receipt .voided {
+  background: #e5e7eb;
+}
+
+.receipt .receipt-watermark {
+  margin: 10px 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-align: center;
+}
+
+.receipt .divider {
+  margin: 12px 0;
+  border-top: 1px dashed #111;
+}
+
+.receipt .meta {
+  line-height: 1.6;
+}
+
+.receipt .item {
+  margin-bottom: 12px;
+}
+
+.receipt .item-name {
+  font-weight: 700;
+}
+
+.receipt .variant,
+.receipt .sku,
+.receipt .reference {
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.receipt .item-line,
+.receipt .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.receipt .small {
+  font-size: 11px;
+}
+
+.receipt .total {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.receipt .footer {
+  margin-top: 18px;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.print-report--receipt.receipt-paper-58mm {
+  page: receipt-58mm;
+}
+
+.print-report--receipt.receipt-paper-80mm {
+  page: receipt-80mm;
+}
+
+.print-report--receipt.receipt-paper-a4 {
+  page: receipt-a4;
+}
+
+@page receipt-58mm {
+  size: 58mm auto;
+  margin: 4mm;
+}
+
+@page receipt-80mm {
+  size: 80mm auto;
+  margin: 4mm;
+}
+
+@page receipt-a4 {
+  size: A4 portrait;
+  margin: 4mm;
+}
+
+@page z-report {
+  margin: 12mm;
+}
+
+@media print {
+  .print-report--z-report {
+    padding: 0 !important;
+  }
+
+  .print-report--receipt {
+    padding: 0;
+  }
+
+  .receipt-paper-58mm .receipt {
+    width: 52mm;
+  }
+
+  .receipt-paper-80mm .receipt {
+    width: 72mm;
+  }
+
+  .receipt-paper-a4 .receipt {
+    width: 190mm;
+  }
+}

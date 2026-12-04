@@ -144,7 +144,7 @@ export default function Login() {
                                 htmlFor="username"
                                 className="mb-2 block text-sm font-medium text-slate-700"
                             >
-                                Username
+                                Username or mobile number
                             </label>
 
                             <input
@@ -153,7 +153,7 @@ export default function Login() {
                                 value={username}
                                 onChange={(event) => setUsername(event.target.value)}
                                 autoComplete="username"
-                                placeholder="Enter your username"
+                                placeholder="Enter your username or registered phone number"
                                 disabled={isLoading}
                                 className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 caret-slate-900 shadow-sm placeholder:text-slate-500 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10 disabled:bg-slate-100 disabled:text-slate-500"
                             />

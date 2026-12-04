@@ -5,6 +5,10 @@ const OFFLINE_URL = "/offline.html";
 const PRECACHE = [
   "/",
   OFFLINE_URL,
+  "/offline.css",
+  "/offline.js",
+  "/print-reports.css",
+  "/print-on-load.js",
   "/manifest.webmanifest",
   "/fonts/inter-latin.woff2",
   "/fonts/inter-latin-ext.woff2",

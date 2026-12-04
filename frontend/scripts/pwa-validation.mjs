@@ -51,11 +51,16 @@ export async function validatePwa(rootDirectory, { built = false } = {}) {
         );
     }
 
-    await assertFile(path.join(assetDirectory, "offline.html"));
+    for (const asset of ["offline.html", "offline.css", "offline.js", "print-reports.css", "print-on-load.js"]) {
+        await assertFile(path.join(assetDirectory, asset));
+    }
     await assertFile(serviceWorkerPath);
     const serviceWorker = await readFile(serviceWorkerPath, "utf8");
     assert(serviceWorker.includes('url.pathname.startsWith("/api/")'), "API cache bypass is missing");
     assert(serviceWorker.includes('const OFFLINE_URL = "/offline.html"'), "Offline fallback is missing");
+    for (const asset of ["/offline.css", "/offline.js", "/print-reports.css", "/print-on-load.js"]) {
+        assert(serviceWorker.includes(`"${asset}"`), `Service worker precache is missing ${asset}`);
+    }
 
     if (built) {
         assert(!serviceWorker.includes("__BUILD_VERSION__"), "Build version was not finalized");
