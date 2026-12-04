@@ -1,4 +1,5 @@
 import { EmptyState as UIEmptyState } from "../components/ui/EmptyState";
+import ModulePage from "../components/ModulePage";
 import { money } from "../lib/format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -234,17 +235,15 @@ function Card({
   subtitle?: string;
 }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="text-sm font-medium text-slate-500">
+    <div className="kpi-card">
+      <div className="kpi-label">
         {title}
       </div>
 
-      <div className="mt-2 text-2xl font-bold text-slate-900">
-        {value}
-      </div>
+      <strong>{value}</strong>
 
       {subtitle ? (
-        <div className="mt-1 text-xs text-slate-500">
+        <div className="kpi-meta">
           {subtitle}
         </div>
       ) : null}
@@ -810,39 +809,30 @@ export default function HRPage() {
 
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-6">
-      <div className="mx-auto max-w-7xl">
-        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              HR & Payroll
-            </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Manage employees, attendance, leave and payroll.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Refresh
-          </button>
-        </div>
-
-        <div className="mb-6 overflow-x-auto">
-          <div className="flex min-w-max gap-2">
+    <ModulePage
+      title="HR & Payroll"
+      description="Manage employees, attendance, leave and payroll."
+      actions={
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="secondary-button"
+        >
+          Refresh
+        </button>
+      }
+    >
+        <div className="mb-5 overflow-x-auto border-b border-slate-200">
+          <div className="flex min-w-max gap-1">
             {tabs.map((item) => (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => setTab(item.key)}
-                className={`rounded-lg px-4 py-2 text-sm font-medium ${
+                className={`border-b-2 px-4 py-3 text-sm font-medium ${
                   tab === item.key
-                    ? "bg-brand-600 text-white"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                    ? "border-brand-600 text-brand-700"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
                 {item.label}
@@ -871,7 +861,7 @@ export default function HRPage() {
 
         {!loading && tab === "dashboard" ? (
           <div className="space-y-6">
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="dashboard-kpis" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
               <Card
                 title="Employees"
                 value={dashboard?.employees || 0}
@@ -1931,7 +1921,6 @@ export default function HRPage() {
             </div>
           </div>
         ) : null}
-      </div>
-    </div>
+    </ModulePage>
   );
 }
