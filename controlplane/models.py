@@ -8,8 +8,11 @@ class TenantAccount(models.Model):
     business = models.OneToOneField("businesses.Business", on_delete=models.CASCADE, related_name="tenant_account")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="trial", db_index=True)
     plan_name = models.CharField(max_length=80, default="Starter")
+    trial_started_at = models.DateTimeField(null=True, blank=True)
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     subscription_ends_at = models.DateTimeField(null=True, blank=True)
+    grace_ends_at = models.DateTimeField(null=True, blank=True)
+    setup_fee_paid_at = models.DateTimeField(null=True, blank=True)
     internal_note = models.TextField(blank=True)
     suspension_reason = models.TextField(blank=True)
     suspended_at = models.DateTimeField(null=True, blank=True)
@@ -19,6 +22,34 @@ class TenantAccount(models.Model):
 
     class Meta:
         ordering = ["business__name"]
+
+
+class TenantPayment(models.Model):
+    PURPOSE_CHOICES = [
+        ("activation", "Setup and first service month"),
+        ("renewal", "Monthly hosted service"),
+    ]
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("completed", "Completed"),
+        ("failed", "Failed"),
+    ]
+
+    account = models.ForeignKey(TenantAccount, on_delete=models.CASCADE, related_name="payments")
+    purpose = models.CharField(max_length=20, choices=PURPOSE_CHOICES)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    phone_number = models.CharField(max_length=20)
+    checkout_request_id = models.CharField(max_length=120, unique=True, null=True, blank=True)
+    merchant_request_id = models.CharField(max_length=120, blank=True)
+    mpesa_receipt = models.CharField(max_length=32, unique=True, null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
+    result_description = models.TextField(blank=True)
+    callback_payload = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class PlatformAuditLog(models.Model):

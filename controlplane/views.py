@@ -2,14 +2,20 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from datetime import timedelta
+from decimal import Decimal
+import hmac
+from decimal import InvalidOperation
+from django.conf import settings
 from rest_framework import serializers, status
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User, UserSession
 from businesses.models import Business
-from .models import PlatformAuditLog, TenantAccount
+from .models import PlatformAuditLog, TenantAccount, TenantPayment
 from .permissions import IsPlatformAdministrator
+from .payments import initiate_platform_stk, normalize_phone
 
 
 class CreateTenantSerializer(serializers.Serializer):
@@ -35,6 +41,210 @@ def client_ip(request):
 
 def audit(request, action, business=None, target_user=None, reason="", metadata=None):
     return PlatformAuditLog.objects.create(actor=request.user, business=business, target_user=target_user, action=action, reason=reason, metadata=metadata or {}, ip_address=client_ip(request), user_agent=request.META.get("HTTP_USER_AGENT", "")[:500])
+
+
+def billing_data(account):
+    pending = account.payments.filter(status="pending").first()
+    return {
+        "status": account.status,
+        "trial_started_at": account.trial_started_at,
+        "trial_ends_at": account.trial_ends_at,
+        "setup_fee_paid_at": account.setup_fee_paid_at,
+        "subscription_ends_at": account.subscription_ends_at,
+        "grace_ends_at": account.grace_ends_at,
+        "setup_fee": "30000.00",
+        "monthly_service_fee": "3000.00",
+        "activation_fee_due": not bool(account.setup_fee_paid_at),
+        "pending_payment": (
+            {
+                "id": pending.id,
+                "purpose": pending.purpose,
+                "amount": str(pending.amount),
+                "status": pending.status,
+                "created_at": pending.created_at,
+            }
+            if pending
+            else None
+        ),
+    }
+
+
+class TenantBillingStatusAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role != "owner" or not request.user.business_id:
+            return Response({"detail": "Only the business owner can view billing."}, status=403)
+        account, _ = TenantAccount.objects.get_or_create(business=request.user.business)
+        if (
+            account.status == "trial"
+            and not account.trial_started_at
+            and getattr(getattr(request.user.business, "settings", None), "onboarding_completed", False)
+        ):
+            from .services import start_tenant_trial
+
+            account = start_tenant_trial(business=request.user.business)
+        account.payments.filter(
+            status="pending",
+            created_at__lt=timezone.now() - timedelta(minutes=5),
+        ).update(status="failed", result_description="M-PESA request timed out.")
+        return Response(billing_data(account))
+
+
+class TenantBillingSTKAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if request.user.role != "owner" or not request.user.business_id:
+            return Response({"detail": "Only the business owner can make a billing payment."}, status=403)
+        account, _ = TenantAccount.objects.get_or_create(business=request.user.business)
+        if account.status == "suspended":
+            return Response({"detail": "Contact DukaOS support to resolve this account suspension."}, status=403)
+
+        purpose = request.data.get("purpose")
+        if purpose == "activation":
+            if account.setup_fee_paid_at:
+                return Response({"detail": "The setup fee has already been paid."}, status=400)
+            amount = Decimal("33000.00")
+            description = "DukaOS setup plus first month"
+        elif purpose == "renewal":
+            if not account.setup_fee_paid_at:
+                return Response({"detail": "Pay the activation fee before renewing service."}, status=400)
+            amount = Decimal("3000.00")
+            description = "DukaOS monthly service"
+        else:
+            return Response({"detail": "Choose activation or renewal."}, status=400)
+
+        active_branches = request.user.business.branches.filter(is_active=True).count()
+        if active_branches > 1:
+            return Response({"detail": "The KSh 30,000 license covers one active branch. Contact DukaOS for additional branches."}, status=400)
+        account.payments.filter(
+            status="pending",
+            created_at__lt=timezone.now() - timedelta(minutes=5),
+        ).update(status="failed", result_description="M-PESA request timed out.")
+        pending = account.payments.filter(status="pending").first()
+        if pending:
+            return Response({"detail": "A payment request is already pending. Complete it or wait for it to expire."}, status=409)
+
+        phone_number = normalize_phone(request.data.get("phone_number"))
+        payment = TenantPayment.objects.create(
+            account=account,
+            purpose=purpose,
+            amount=amount,
+            phone_number=phone_number,
+        )
+        try:
+            result = initiate_platform_stk(
+                phone_number=phone_number,
+                amount=amount,
+                reference=f"DUKAOS{request.user.business_id}",
+                description=description,
+            )
+        except serializers.ValidationError as exc:
+            payment.status = "failed"
+            payment.result_description = str(exc.detail)[:1000]
+            payment.save(update_fields=["status", "result_description"])
+            raise
+
+        payment.checkout_request_id = result["CheckoutRequestID"]
+        payment.merchant_request_id = result.get("MerchantRequestID", "")
+        payment.save(update_fields=["checkout_request_id", "merchant_request_id"])
+        return Response(
+            {
+                "id": payment.id,
+                "purpose": payment.purpose,
+                "amount": str(payment.amount),
+                "status": payment.status,
+                "customer_message": result.get("CustomerMessage", "Check your phone to complete M-PESA payment."),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TenantBillingCallbackAPIView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @transaction.atomic
+    def post(self, request, token):
+        expected = settings.PLATFORM_MPESA_CALLBACK_TOKEN
+        if not expected or not hmac.compare_digest(token, expected):
+            return Response({"ResultCode": 1, "ResultDesc": "Invalid callback token."}, status=403)
+
+        body = request.data.get("Body")
+        callback = body.get("stkCallback", {}) if isinstance(body, dict) else {}
+        if not isinstance(callback, dict):
+            return Response({"ResultCode": 0, "ResultDesc": "Invalid callback body."})
+        checkout_id = callback.get("CheckoutRequestID")
+        if not checkout_id:
+            return Response({"ResultCode": 0, "ResultDesc": "No checkout request identifier."})
+        payment = TenantPayment.objects.select_for_update().filter(
+            checkout_request_id=checkout_id,
+        ).first()
+        if not payment:
+            return Response({"ResultCode": 0, "ResultDesc": "Payment not found."})
+        if payment.status != "pending":
+            return Response({"ResultCode": 0, "ResultDesc": "Callback already processed."})
+        merchant_id = callback.get("MerchantRequestID")
+        if merchant_id and payment.merchant_request_id and merchant_id != payment.merchant_request_id:
+            return Response({"ResultCode": 0, "ResultDesc": "Merchant request did not match."})
+
+        payment.callback_payload = request.data
+        if str(callback.get("ResultCode")) != "0":
+            payment.status = "failed"
+            payment.result_description = str(callback.get("ResultDesc", "M-PESA payment failed."))[:1000]
+            payment.save(update_fields=["status", "result_description", "callback_payload"])
+            return Response({"ResultCode": 0, "ResultDesc": "Callback recorded."})
+
+        metadata_items = callback.get("CallbackMetadata", {}).get("Item", [])
+        metadata = {
+            item.get("Name"): item.get("Value")
+            for item in metadata_items
+            if isinstance(item, dict)
+        }
+        receipt = str(metadata.get("MpesaReceiptNumber", "")).strip()
+        try:
+            amount = Decimal(str(metadata.get("Amount", "0")))
+        except InvalidOperation:
+            amount = Decimal("0")
+        if not receipt or amount != payment.amount:
+            payment.status = "failed"
+            payment.result_description = "M-PESA confirmation amount or receipt did not match."
+            payment.save(update_fields=["status", "result_description", "callback_payload"])
+            return Response({"ResultCode": 0, "ResultDesc": "Payment requires review."})
+
+        if TenantPayment.objects.filter(mpesa_receipt=receipt).exclude(pk=payment.pk).exists():
+            payment.status = "failed"
+            payment.result_description = "M-PESA receipt was already used."
+            payment.save(update_fields=["status", "result_description", "callback_payload"])
+            return Response({"ResultCode": 0, "ResultDesc": "Duplicate receipt rejected."})
+
+        now = timezone.now()
+        payment.status = "completed"
+        payment.mpesa_receipt = receipt
+        payment.completed_at = now
+        payment.result_description = "Payment confirmed."
+        payment.save(update_fields=["status", "mpesa_receipt", "completed_at", "result_description", "callback_payload"])
+        account = TenantAccount.objects.select_for_update().get(pk=payment.account_id)
+        if account.status == "suspended":
+            return Response({"ResultCode": 0, "ResultDesc": "Payment recorded; account remains suspended."})
+
+        if payment.purpose == "activation":
+            account.setup_fee_paid_at = now
+            base_time = now
+        else:
+            base_time = max(account.subscription_ends_at or now, now)
+        account.subscription_ends_at = base_time + timedelta(days=30)
+        account.grace_ends_at = account.subscription_ends_at + timedelta(days=7)
+        account.status = "active"
+        account.suspension_reason = ""
+        account.save(update_fields=["setup_fee_paid_at", "subscription_ends_at", "grace_ends_at", "status", "suspension_reason", "updated_at"])
+        PlatformAuditLog.objects.create(
+            business=payment.account.business,
+            action="tenant_payment_completed",
+            metadata={"payment_id": payment.id, "amount": str(payment.amount), "purpose": payment.purpose, "mpesa_receipt": receipt},
+        )
+        return Response({"ResultCode": 0, "ResultDesc": "Payment confirmed."})
 
 
 def tenant_data(business):
@@ -86,7 +296,6 @@ class TenantListAPIView(APIView):
             business=business,
             status="trial",
             plan_name=data.get("plan_name", "Starter").strip() or "Starter",
-            trial_ends_at=timezone.now() + timedelta(days=14),
         )
         audit(request, "tenant_created", business=business, target_user=owner,
               metadata={"plan_name": account.plan_name, "trial_days": 14})
@@ -131,6 +340,7 @@ class TenantStatusAPIView(APIView):
             business.is_active = False; account.status = "suspended"; account.suspension_reason = reason; account.suspended_at = timezone.now(); account.suspended_by = request.user
         else:
             account.status = "past_due"; account.suspension_reason = reason
+            account.grace_ends_at = timezone.now() + timedelta(days=7)
         business.save(update_fields=["is_active", "updated_at"]); account.save()
         if action == "suspend": UserSession.objects.filter(user__business=business, revoked_at__isnull=True).update(revoked_at=timezone.now(), revoked_by=request.user)
         audit(request, f"tenant_{action}", business=business, reason=reason)

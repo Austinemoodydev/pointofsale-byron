@@ -193,6 +193,23 @@ class StockBatchListCreateAPIView(APIView):
         variant = serializer.validated_data.get("variant")
         if variant and (variant.business_id != request.user.business_id or variant.product_id != product.id):
             raise DRFValidationError({"variant": "Variant does not belong to this product."})
+        quantity = serializer.validated_data["quantity"]
+        if quantity <= 0:
+            raise DRFValidationError({"quantity": "Batch quantity must be greater than zero."})
+        stock_model = VariantStock if variant else Stock
+        stock_filters = {"warehouse": warehouse, "product": product}
+        if variant:
+            stock_filters["variant"] = variant
+        stock_quantity = stock_model.objects.filter(**stock_filters).values_list("quantity", flat=True).first() or Decimal("0")
+        allocated_quantity = StockBatch.objects.filter(
+            warehouse=warehouse,
+            product=product,
+            variant=variant,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        if allocated_quantity + quantity > stock_quantity:
+            raise DRFValidationError({
+                "quantity": f"Only {stock_quantity - allocated_quantity} unassigned units are in stock for this lot."
+            })
         batch = serializer.save(business=request.user.business, warehouse=warehouse, product=product)
         return Response(StockBatchSerializer(batch).data, status=201)
 
@@ -208,6 +225,24 @@ class StockBatchDetailAPIView(APIView):
         allowed = {key: value for key, value in request.data.items() if key in {"batch_number", "quantity", "manufactured_at", "expires_at", "cost_price", "notes"}}
         serializer = StockBatchSerializer(batch, data=allowed, partial=True)
         serializer.is_valid(raise_exception=True)
+        if "quantity" in serializer.validated_data:
+            quantity = serializer.validated_data["quantity"]
+            if quantity < 0:
+                raise DRFValidationError({"quantity": "Batch quantity cannot be negative."})
+            stock_model = VariantStock if batch.variant_id else Stock
+            stock_filters = {"warehouse": batch.warehouse, "product": batch.product}
+            if batch.variant_id:
+                stock_filters["variant_id"] = batch.variant_id
+            stock_quantity = stock_model.objects.filter(**stock_filters).values_list("quantity", flat=True).first() or Decimal("0")
+            other_batches = StockBatch.objects.filter(
+                warehouse=batch.warehouse,
+                product=batch.product,
+                variant_id=batch.variant_id,
+            ).exclude(pk=batch.pk).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+            if other_batches + quantity > stock_quantity:
+                raise DRFValidationError({
+                    "quantity": f"Only {stock_quantity - other_batches} units are available for this batch."
+                })
         serializer.save()
         return Response(serializer.data)
 

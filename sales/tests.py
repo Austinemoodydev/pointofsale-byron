@@ -17,7 +17,7 @@ from sales.models import BranchBusinessDay, CashierShift, MpesaCallbackLog, Mpes
 from sales.services import complete_sale, create_cash_drawer_movement, process_stk_callback, calculate_cashier_shift_summary
 from businesses.models import Branch
 from customers.models import Customer, CustomerDebtTransaction
-from inventory.models import Stock
+from inventory.models import Stock, StockBatch
 from inventory.services import record_stock_transaction
 from products.models import Category, Product, ProductVariant, Unit
 from rest_framework.test import APIClient
@@ -268,6 +268,52 @@ class POSAuthorityAndPaymentWorkflowTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("cannot exceed", str(response.data["detail"]))
+
+    def test_completed_sale_consumes_oldest_unexpired_batch_first(self):
+        today = timezone.localdate()
+        expired = StockBatch.objects.create(
+            business=self.tenant["business"], warehouse=self.tenant["warehouse"],
+            product=self.product, batch_number="EXPIRED-1", quantity=5,
+            expires_at=today - timedelta(days=1),
+        )
+        earlier_valid = StockBatch.objects.create(
+            business=self.tenant["business"], warehouse=self.tenant["warehouse"],
+            product=self.product, batch_number="VALID-1", quantity=5,
+            expires_at=today + timedelta(days=5),
+        )
+        sale_id = self.create_sale_with_item("POS-EXPIRY-FEFO")
+
+        completed = self.client.post(
+            f"/api/v1/pos-sales/{sale_id}/complete/",
+            {"payments": [{"payment_method": "cash", "amount_received": "200.00"}]},
+            format="json",
+        )
+
+        self.assertEqual(completed.status_code, 200, completed.data)
+        expired.refresh_from_db()
+        earlier_valid.refresh_from_db()
+        self.assertEqual(expired.quantity, 5)
+        self.assertEqual(earlier_valid.quantity, 3)
+
+    def test_sale_is_rejected_when_only_expired_batch_stock_remains(self):
+        expired = StockBatch.objects.create(
+            business=self.tenant["business"], warehouse=self.tenant["warehouse"],
+            product=self.product, batch_number="EXPIRED-ONLY", quantity=10,
+            expires_at=timezone.localdate() - timedelta(days=1),
+        )
+        sale_id = self.create_sale_with_item("POS-EXPIRED-ONLY")
+
+        response = self.client.post(
+            f"/api/v1/pos-sales/{sale_id}/complete/",
+            {"payments": [{"payment_method": "cash", "amount_received": "200.00"}]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("unexpired batch stock", str(response.data["detail"]))
+        self.assertEqual(Stock.objects.get(product=self.product, warehouse=self.tenant["warehouse"]).quantity, 10)
+        expired.refresh_from_db()
+        self.assertEqual(expired.quantity, 10)
         self.assertEqual(Stock.objects.get(product=self.product, warehouse=self.tenant["warehouse"]).quantity, 10)
 
     def test_duplicate_split_payment_method_is_rejected(self):

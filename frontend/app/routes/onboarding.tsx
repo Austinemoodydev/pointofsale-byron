@@ -1,6 +1,5 @@
 import { Field as UIField } from "../components/ui/Field";
 import { normaliseKenyanPhone } from "../lib/format";
-import { BUSINESS_PRESETS, getPreset } from "../lib/businessPresets";
 import {
     useEffect,
     useMemo,
@@ -37,18 +36,11 @@ type StaffRole =
 
 const steps = ["Business", "Products", "First sale"];
 const onboardingStages = [1, 5, 9];
-const starterProducts: Record<string, Array<{ name: string; price: string }>> = {
-    general_retail: [{ name: "Bottled water", price: "50" }, { name: "Bread", price: "70" }, { name: "Cooking oil 1L", price: "320" }],
-    supermarket: [{ name: "Bottled water", price: "50" }, { name: "Bread", price: "70" }, { name: "Milk 500ml", price: "65" }],
-    pharmacy: [{ name: "Pain relief tablets", price: "100" }, { name: "Vitamin C", price: "250" }, { name: "Hand sanitizer", price: "180" }],
-    restaurant: [{ name: "Tea", price: "50" }, { name: "Chai and mandazi", price: "100" }, { name: "Lunch plate", price: "350" }],
-    salon: [{ name: "Haircut", price: "300" }, { name: "Shampoo", price: "450" }, { name: "Hair treatment", price: "800" }],
-    hardware: [{ name: "Cement 50kg", price: "850" }, { name: "Nails 1kg", price: "250" }, { name: "Paint 4L", price: "1800" }],
-    wholesale: [{ name: "Bottled water (crate)", price: "500" }, { name: "Cooking oil (carton)", price: "3200" }, { name: "Sugar (50kg)", price: "8500" }],
-    fashion: [{ name: "T-shirt", price: "800" }, { name: "Jeans", price: "1800" }, { name: "Socks", price: "250" }],
-    electronics: [{ name: "USB cable", price: "500" }, { name: "Phone charger", price: "1200" }, { name: "Earphones", price: "900" }],
-    other: [{ name: "Item 1", price: "100" }, { name: "Item 2", price: "250" }, { name: "Item 3", price: "500" }],
-};
+const starterProducts = [
+    { name: "Bottled water", price: "50" },
+    { name: "Bread", price: "70" },
+    { name: "Cooking oil 1L", price: "320" },
+];
 
 
 export default function Onboarding() {
@@ -296,24 +288,10 @@ export default function Onboarding() {
         );
     }
 
-    function applyBusinessPreset(key: string) {
-        const preset = getPreset(key);
-        if (!preset) return;
-        setConfig((current) => current ? {
-            ...current,
-            business: { ...current.business, business_type: key },
-            receipt_settings: { ...current.receipt_settings, ...preset.receipt },
-            tax_settings: { ...current.tax_settings, ...preset.tax },
-            cash_pos_settings: { ...current.cash_pos_settings, ...preset.cash },
-        } : current);
-    }
-
     async function createStarterProducts() {
         if (!config || !user?.business_id) return;
         setSaving(true); setError(""); setSuccess("");
         try {
-            const selected = config.business.business_type || "general_retail";
-            const definitions = starterProducts[selected] || starterProducts.other;
             const [existingCategories, existingUnits, existingProducts] = await Promise.all([
                 categoryApi.list(), unitApi.list(), productApi.list({ page: 1, page_size: 500, status: "all" }),
             ]);
@@ -322,8 +300,8 @@ export default function Onboarding() {
             const unit = existingUnits.find((item) => item.abbreviation.toLowerCase() === "each")
                 || await unitApi.create({ name: "Each", abbreviation: "each", is_active: true });
             const existingSkus = new Set(existingProducts.results.map((item) => item.sku.toLowerCase()));
-            for (const [index, item] of definitions.entries()) {
-                const sku = `START-${selected.toUpperCase()}-${index + 1}`;
+            for (const [index, item] of starterProducts.entries()) {
+                const sku = `START-RETAIL-${index + 1}`;
                 if (existingSkus.has(sku.toLowerCase())) continue;
                 const payload: CreateProductPayload = {
                     category: category.id, brand: null, unit: unit.id, name: item.name,
@@ -785,7 +763,7 @@ export default function Onboarding() {
                             <>
                                 <StepTitle
                                     title="Business information"
-                                    text="Confirm the details customers and staff will see throughout DukaOS."
+                                    text="DukaOS is designed for businesses that sell stocked products. Set up your catalog, stock, and checkout here; industry-specific workflows such as restaurant tables and kitchen orders, pharmacy dispensing, or appointments are not included."
                                 />
 
                                 <div className="grid gap-4 sm:grid-cols-2">
@@ -807,17 +785,6 @@ export default function Onboarding() {
                                             )
                                         }
                                     />
-
-                                    <label className="block text-sm font-medium text-slate-700">
-                                        Business type
-                                        <select
-                                            value={config.business.business_type || "general_retail"}
-                                            onChange={(event) => applyBusinessPreset(event.target.value)}
-                                            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
-                                        >
-                                            {BUSINESS_PRESETS.map((preset) => <option key={preset.key} value={preset.key}>{preset.label}</option>)}
-                                        </select>
-                                    </label>
 
                                     <Field
                                         label="Phone"

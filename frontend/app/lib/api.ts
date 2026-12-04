@@ -484,6 +484,18 @@ export interface CurrentUser {
 }
 
 export interface PlatformTenant { id:number; name:string; trading_name:string|null; email:string|null; phone:string; is_active:boolean; created_at:string; branches:number; users:number; active_users:number; status:"trial"|"active"|"past_due"|"suspended"; plan_name:string; trial_ends_at:string|null; subscription_ends_at:string|null; suspension_reason:string; internal_note:string; }
+export interface TenantBillingStatus {
+    status: "trial" | "active" | "past_due" | "suspended";
+    trial_started_at: string | null;
+    trial_ends_at: string | null;
+    setup_fee_paid_at: string | null;
+    subscription_ends_at: string | null;
+    grace_ends_at: string | null;
+    setup_fee: string;
+    monthly_service_fee: string;
+    activation_fee_due: boolean;
+    pending_payment: { id: number; purpose: "activation" | "renewal"; amount: string; status: "pending"; created_at: string } | null;
+}
 export interface PlatformUser { id:number; name:string; username:string; phone:string|null; role:string; business_id:number; business_name:string; branch_name:string|null; is_active:boolean; last_login:string|null; created_at:string; }
 export interface PlatformAudit { id:number; action:string; actor:string; business_id:number|null; business_name:string|null; target_user:string|null; reason:string; metadata:Record<string,unknown>; ip_address:string|null; created_at:string; }
 export interface PlatformDashboard { businesses:number; active_businesses:number; users:number; active_users:number; active_sessions:number; subscriptions:Record<string,number>; recent_audit:PlatformAudit[]; }
@@ -498,6 +510,13 @@ export const platformApi = {
     users: async (search="",businessId?:number):Promise<PlatformUser[]> => (await api.get("/platform/users/",{params:{search,business_id:businessId}})).data,
     userAction: async (id:number,action:"activate"|"deactivate"|"revoke_sessions",reason=""):Promise<PlatformUser> => (await api.post(`/platform/users/${id}/action/`,{action,reason})).data,
     audit: async (businessId?:number):Promise<PlatformAudit[]> => (await api.get("/platform/audit/",{params:{business_id:businessId}})).data,
+};
+
+export const tenantBillingApi = {
+    status: async (): Promise<TenantBillingStatus> =>
+        (await api.get("/billing/status/")).data,
+    startStk: async (purpose: "activation" | "renewal", phone_number: string): Promise<{ id: number; purpose: string; amount: string; status: string; customer_message: string }> =>
+        (await api.post("/billing/stk/", { purpose, phone_number })).data,
 };
 
 export interface Salesperson {
@@ -638,8 +657,23 @@ export const productApi = {
     },
     labels: async (ids: number[]): Promise<ProductLabel[]> => (await api.get("/products/labels/", { params: { ids: ids.join(",") } })).data,
     printLabels: async (ids: number[], copies = 1) => {
-        const { data } = await api.get("/products/labels-pdf/", { params: { ids: ids.join(","), copies }, responseType: "blob" });
-        const url = URL.createObjectURL(data); window.open(url, "_blank"); window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        const printWindow = window.open("about:blank", "_blank");
+        try {
+            const { data } = await api.get("/products/labels-pdf/", { params: { ids: ids.join(","), copies }, responseType: "blob" });
+            const url = URL.createObjectURL(data);
+            if (printWindow) {
+                printWindow.location.href = url;
+            } else {
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "product-labels.pdf";
+                link.click();
+            }
+            window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        } catch (error) {
+            printWindow?.close();
+            throw error;
+        }
     },
     importFile: async (file: File, duplicateMode: "error" | "skip" | "update", commit = false): Promise<ProductImportResult> => {
         const form = new FormData();
@@ -899,7 +933,7 @@ export interface CreateProductPayload {
     brand: number | null;
     unit: number;
     name: string;
-    sku: string;
+    sku?: string;
     barcode?: string | null;
     description?: string | null;
     cost_price: string;

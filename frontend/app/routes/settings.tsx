@@ -4,9 +4,8 @@ import { useEffect, useId, useState } from "react";
 import ModulePage from "../components/ModulePage";
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
-import { BUSINESS_PRESETS, getPreset } from "../lib/businessPresets";
 import { useAuth } from "../context/AuthContext";
-import { businessSettingsApi, customerCrmApi, etimsApi, salesApi, type BusinessConfiguration, type EtimsConfiguration, type EtimsDocument, type LoyaltyCampaign, type LoyaltyProgramSettings, type MpesaBranch, type MpesaConfiguration, type MpesaConfigurationAuditLog, type MpesaConfigurationInput, type ReturnPolicy } from "../lib/api";
+import { businessSettingsApi, customerCrmApi, etimsApi, salesApi, tenantBillingApi, type BusinessConfiguration, type EtimsConfiguration, type EtimsDocument, type LoyaltyCampaign, type LoyaltyProgramSettings, type MpesaBranch, type MpesaConfiguration, type MpesaConfigurationAuditLog, type MpesaConfigurationInput, type ReturnPolicy, type TenantBillingStatus } from "../lib/api";
 
 const emptyMpesaForm: MpesaConfigurationInput = {
     name: "", branch: null, environment: "sandbox", account_type: "paybill",
@@ -188,6 +187,7 @@ export default function Settings() {
         {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {success && <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{success}</div>}
         {loading ? <p className="text-sm text-slate-500">Loading settings...</p> : <div className="space-y-6">
+            {user?.role === "owner" && <TenantBillingPanel phone={user.phone ?? ""} />}
             <nav aria-label="Settings sections" className="sticky top-0 z-20 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white/95 px-3 py-2 backdrop-blur">{[['business-settings','Business'],['etims-settings','eTIMS'],['loyalty-settings','Loyalty'],['mpesa-settings','M-PESA'],['returns-settings','Returns']].map(([id,label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">{label}</a>)}</nav>
             {businessConfig && <div id="business-settings" className="scroll-mt-20"><BusinessSettingsPanel config={businessConfig} setConfig={setBusinessConfig} canEdit={canEdit} saving={savingBusiness} onSave={() => void saveBusinessConfiguration()} /></div>}
             {etims && <div id="etims-settings" className="scroll-mt-20"><EtimsSettingsPanel config={etims} setConfig={setEtims} documents={etimsDocuments} canEdit={canEdit} saving={savingEtims} onSave={(test)=>void saveEtims(test)} onRetry={async(id)=>{await etimsApi.retry(id);setEtimsDocuments(await etimsApi.documents());}} /></div>}
@@ -236,7 +236,67 @@ export default function Settings() {
     </ModulePage>;
 }
 
-function Field({ label, children }: { label: string; children: React.ReactElement<Record<string, unknown>> }) { const id = useId(); return <UIField id={`settings-${id}`} label={label}>{children}</UIField>; }
+function TenantBillingPanel({ phone }: { phone: string }) {
+    const [billing, setBilling] = useState<TenantBillingStatus | null>(null);
+    const [phoneNumber, setPhoneNumber] = useState(phone);
+    const [loadingBilling, setLoadingBilling] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [billingError, setBillingError] = useState("");
+    const [message, setMessage] = useState("");
+
+    async function refresh() {
+        setBilling(await tenantBillingApi.status());
+    }
+
+    useEffect(() => {
+        setPhoneNumber(phone);
+    }, [phone]);
+
+    useEffect(() => {
+        void refresh().catch(() => setBillingError("Unable to load billing status."))
+            .finally(() => setLoadingBilling(false));
+    }, []);
+
+    async function startPayment(purpose: "activation" | "renewal") {
+        setSaving(true);
+        setBillingError("");
+        setMessage("");
+        try {
+            const result = await tenantBillingApi.startStk(purpose, phoneNumber);
+            setMessage(`${result.customer_message} Amount: KSh ${Number(result.amount).toLocaleString()}.`);
+            await refresh();
+        } catch (error) {
+            setBillingError((error as { response?: { data?: { detail?: string } } }).response?.data?.detail ?? "Unable to start M-PESA payment.");
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    if (loadingBilling) return <p className="text-sm text-slate-500">Loading billing information...</p>;
+    if (!billing) return billingError ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{billingError}</p> : null;
+
+    const activation = billing.activation_fee_due;
+    const dueDate = activation ? billing.trial_ends_at : billing.subscription_ends_at;
+    return <section className="rounded-2xl border border-indigo-200 bg-white p-6">
+        <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">DukaOS hosted service</p>
+        <h2 className="mt-1 text-lg font-semibold">License and billing</h2>
+        <p className="mt-1 text-sm text-slate-600">One-time setup and license: KSh 30,000. Hosting, backups, updates, and support: KSh 3,000 per month. Initial activation is KSh 33,000 (setup plus first month); renewals are KSh 3,000. License covers one business and one branch.</p>
+        <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm">
+            <p>Status: <strong className="capitalize">{billing.status.replace("_", " ")}</strong></p>
+            {dueDate && <p className="mt-1">Current period ends: {new Date(dueDate).toLocaleDateString()}</p>}
+            {billing.grace_ends_at && billing.status === "past_due" && <p className="mt-1">Grace period ends: {new Date(billing.grace_ends_at).toLocaleDateString()}</p>}
+            {billing.pending_payment && <p className="mt-1">M-PESA payment pending: KSh {Number(billing.pending_payment.amount).toLocaleString()}. Complete the prompt on your phone, then refresh this page.</p>}
+        </div>
+        {(billing.status === "trial" || billing.status === "past_due" || billing.status === "active") && <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm font-medium">M-PESA phone<input className={inputClass} value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="07xx xxx xxx" /></label>
+            {billing.pending_payment ? <button type="button" onClick={() => void refresh().catch(() => setBillingError("Unable to refresh billing status."))} className="rounded-lg border px-4 py-2.5 text-sm font-semibold">Refresh status</button> : <button type="button" disabled={saving} onClick={() => void startPayment(activation ? "activation" : "renewal")} className="rounded-lg bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Starting M-PESA..." : activation ? "Pay setup + first month · KSh 33,000" : "Pay monthly service · KSh 3,000"}</button>}
+        </div>}
+        {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
+        {billingError && <p className="mt-3 text-sm text-red-700">{billingError}</p>}
+    </section>;
+}
+
+function Field({ label, children, hint }: { label: string; children: React.ReactElement<Record<string, unknown>>; hint?: string }) { const id = useId(); return <UIField id={`settings-${id}`} label={label} hint={hint}>{children}</UIField>; }
 
 function SecretField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) { return <Field label={label}><input type="password" autoComplete="new-password" className={inputClass} value={value} onChange={(e) => onChange(e.target.value)} /></Field>; }
 function Check({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) { return <label className="flex items-center gap-2"><input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />{label}</label>; }
@@ -254,7 +314,6 @@ function EtimsSettingsPanel({config,setConfig,documents,canEdit,saving,onSave,on
 }
 
 function BusinessSettingsPanel({ config, setConfig, canEdit, saving, onSave }: { config: BusinessConfiguration; setConfig: (value: BusinessConfiguration) => void; canEdit: boolean; saving: boolean; onSave: () => void }) {
-    const confirm = useConfirm();
     const business = config.business;
     const general = config.business_settings;
     const receipt = config.receipt_settings;
@@ -265,26 +324,14 @@ function BusinessSettingsPanel({ config, setConfig, canEdit, saving, onSave }: {
     const changeReceipt = (patch: Partial<typeof receipt>) => setConfig({ ...config, receipt_settings: { ...receipt, ...patch } });
     const changeTax = (patch: Partial<typeof tax>) => setConfig({ ...config, tax_settings: { ...tax, ...patch } });
     const changeCash = (patch: Partial<typeof cash>) => setConfig({ ...config, cash_pos_settings: { ...cash, ...patch } });
-    const applyBusinessType = async (type: string) => {
-        const preset = getPreset(type);
-        if (!preset || !await confirm({ title: `Apply ${preset.label} defaults?`, message: "Recommended receipt, tax, and POS settings will replace the current unsaved values. Review the changes, then save them.", confirmLabel: "Apply defaults" })) {
-            changeBusiness({ business_type: type });
-            return;
-        }
-        setConfig({
-            ...config,
-            business: { ...business, business_type: type },
-            receipt_settings: { ...receipt, ...preset.receipt },
-            tax_settings: { ...tax, ...preset.tax },
-            cash_pos_settings: { ...cash, ...preset.cash },
-        });
-    };
-
     return <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Business setup</p>
         <div className="mt-4 grid gap-6 xl:grid-cols-2">
             <div><h2 className="text-lg font-semibold text-slate-900">Business &amp; Currency</h2><div className="mt-4 grid gap-4 md:grid-cols-2">
-                <Field label="Business Type"><select disabled={!canEdit} className={inputClass} value={business.business_type ?? "general_retail"} onChange={(e) => applyBusinessType(e.target.value)}>{BUSINESS_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select></Field>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm md:col-span-2">
+                    <p className="font-medium text-slate-800">Designed for product-based retail</p>
+                    <p className="mt-1 text-slate-600">Manage a product catalog, stock, and checkout. DukaOS does not currently include dedicated restaurant, pharmacy-dispensing, or appointment-booking workflows.</p>
+                </div>
                 <Field label="Business Name"><input disabled={!canEdit} className={inputClass} value={business.name} onChange={(e) => changeBusiness({ name: e.target.value })} /></Field>
                 <Field label="Trading Name"><input disabled={!canEdit} className={inputClass} value={business.trading_name ?? ""} onChange={(e) => changeBusiness({ trading_name: e.target.value || null })} /></Field>
                 <Field label="Phone"><input disabled={!canEdit} className={inputClass} value={business.phone} onChange={(e) => changeBusiness({ phone: e.target.value })} /></Field>

@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from rest_framework import serializers
 
 from .models import (
@@ -371,6 +373,13 @@ class ProductVariantSerializer(
 
 
 class ProductSerializer(serializers.ModelSerializer):
+    sku = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    barcode = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        max_length=100,
+    )
     tax_classification_name = serializers.CharField(source="tax_classification.name", read_only=True)
     category_name = serializers.CharField(
         source="category.name",
@@ -515,6 +524,39 @@ class ProductSerializer(serializers.ModelSerializer):
         if tax_classification and tax_classification.business_id != self.get_business().id:
             raise serializers.ValidationError("This tax classification does not belong to your business.")
         return tax_classification
+
+    def create(self, validated_data):
+        business = validated_data.get("business") or self.get_business()
+        if not business:
+            raise serializers.ValidationError(
+                {"business": "Your account is not assigned to a business."}
+            )
+
+        if not validated_data.get("sku", "").strip():
+            validated_data["sku"] = self.generate_identifier(
+                business,
+                "sku",
+                "DUK-SKU",
+            )
+
+        if not (validated_data.get("barcode") or "").strip():
+            validated_data["barcode"] = self.generate_identifier(
+                business,
+                "barcode",
+                "DUK-BC",
+            )
+
+        return super().create(validated_data)
+
+    @staticmethod
+    def generate_identifier(business, field, prefix):
+        while True:
+            identifier = f"{prefix}-{uuid4().hex[:16].upper()}"
+            if not Product.objects.filter(
+                business=business,
+                **{field: identifier},
+            ).exists():
+                return identifier
 
 
 class TaxClassificationSerializer(serializers.ModelSerializer):

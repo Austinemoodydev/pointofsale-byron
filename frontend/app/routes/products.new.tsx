@@ -21,7 +21,6 @@ import {
 
 type ProductFormState = {
     name: string;
-    sku: string;
     barcode: string;
     category: string;
     brand: string;
@@ -38,7 +37,6 @@ type ProductFormState = {
 
 const initialForm: ProductFormState = {
     name: "",
-    sku: "",
     barcode: "",
     category: "",
     brand: "",
@@ -144,11 +142,6 @@ export default function NewProduct() {
             return;
         }
 
-        if (!form.sku.trim()) {
-            setError("SKU is required.");
-            return;
-        }
-
         if (!form.category) {
             setError("Category is required.");
             return;
@@ -168,13 +161,9 @@ export default function NewProduct() {
             setIsSaving(true);
             setError("");
 
-            await productApi.create({
+            const created = await productApi.create({
                 name: form.name.trim(),
-                sku: form.sku.trim(),
-
-                barcode:
-                    form.barcode.trim() || null,
-
+                barcode: form.barcode.trim() || null,
                 category: Number(
                     form.category,
                 ),
@@ -213,7 +202,7 @@ export default function NewProduct() {
                     form.is_active,
             });
 
-            navigate("/products");
+            navigate(`/products/${created.id}`);
         } catch (err: any) {
             console.error(err);
 
@@ -250,8 +239,7 @@ export default function NewProduct() {
                         <h1>Add Product</h1>
 
                         <p>
-                            Create a new product for your
-                            business.
+                            DukaOS will generate a unique SKU and barcode when you save. Enter the barcode already printed on the product if you want to use it instead.
                         </p>
                     </div>
 
@@ -302,25 +290,7 @@ export default function NewProduct() {
 
                             <div>
                                 <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                                    SKU *
-                                </label>
-
-                                <input
-                                    value={form.sku}
-                                    onChange={(event) =>
-                                        updateField(
-                                            "sku",
-                                            event.target.value,
-                                        )
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-500"
-                                    placeholder="e.g. COKE-500"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                                    Barcode
+                                    Existing barcode (optional)
                                 </label>
 
                                 <input
@@ -332,7 +302,7 @@ export default function NewProduct() {
                                         )
                                     }
                                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-500"
-                                    placeholder="Optional barcode"
+                                    placeholder="Scan or enter the product barcode"
                                 />
                             </div>
 

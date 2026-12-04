@@ -3266,12 +3266,14 @@ def complete_sale(
             )
 
     # Validate products and stock before changing anything.
-    from inventory.models import Stock, VariantStock
+    from inventory.models import Stock, StockBatch, VariantStock
 
-    for item in sale.items.select_related(
+    batch_remaining = {}
+    sale_items = list(sale.items.select_related(
         "product",
         "variant",
-    ):
+    ))
+    for item in sale_items:
 
         product = item.product
         variant = item.variant
@@ -3347,16 +3349,54 @@ def complete_sale(
                 f"Requested: {item.quantity}."
             )
 
+        batches = sorted(
+            list(
+                StockBatch.objects.select_for_update()
+                .filter(
+                    business=sale.business,
+                    warehouse=stock.warehouse,
+                    product=product,
+                    variant=variant,
+                )
+                .order_by("received_at", "id")
+            ),
+            key=lambda batch: (
+                batch.expires_at is None,
+                batch.expires_at or timezone.localdate(),
+                batch.received_at,
+                batch.id,
+            ),
+        )
+        if batches:
+            eligible = [
+                batch for batch in batches
+                if not batch.expires_at or batch.expires_at >= timezone.localdate()
+            ]
+            available = sum(
+                (batch_remaining.get(batch.id, batch.quantity) for batch in eligible),
+                Decimal("0"),
+            )
+            if available < item.quantity:
+                raise ValidationError(
+                    f"Insufficient unexpired batch stock for {item_name}. "
+                    f"Available: {available}, requested: {item.quantity}. "
+                    "Remove expired stock or register an unexpired batch."
+                )
+
+            remaining_to_allocate = item.quantity
+            for batch in eligible:
+                remaining = batch_remaining.setdefault(batch.id, batch.quantity)
+                quantity = min(remaining, remaining_to_allocate)
+                if quantity > 0:
+                    batch_remaining[batch.id] = remaining - quantity
+                    remaining_to_allocate -= quantity
+                if remaining_to_allocate <= 0:
+                    break
+
     # Deduct stock only after ALL validation passes.
-    for item in sale.items.select_related(
-        "product",
-        "variant",
-    ):
-
+    for item in sale_items:
         product = item.product
-
         if product.track_stock:
-
             record_stock_transaction(
                 business=sale.business,
                 branch=sale.branch,
@@ -3368,6 +3408,9 @@ def complete_sale(
                 reference=sale.sale_number,
                 notes=f"Sale {sale.sale_number}",
             )
+
+    for batch_id, quantity in batch_remaining.items():
+        StockBatch.objects.filter(pk=batch_id).update(quantity=quantity)
 
     # Create received-payment records and post unpaid credit to the debt ledger.
     for payment in validated_payments:

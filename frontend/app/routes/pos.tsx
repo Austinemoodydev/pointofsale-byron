@@ -13,7 +13,7 @@ import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
 import { hasOpenModal, Modal } from "../components/ui/Modal";
 import { useAuth } from "../context/AuthContext";
-import { getLabels } from "../lib/businessPresets";
+import { getLabels } from "../lib/posLabels";
 import { money, normaliseKenyanPhone } from "../lib/format";
 import { cacheProducts, clearOfflineCart, getCachedProducts, getOfflineCart, getOfflineSales, queueOfflineSale, saveOfflineCart, updateOfflineSale, type OfflineQueuedSale } from "../lib/offline-db";
 import { useOnlineStatus } from "../hooks/use-online-status";
@@ -220,7 +220,7 @@ export default function POS() {
     const [offlineReviewNote, setOfflineReviewNote] = useState("");
     const [offlineReviewStatusFilter, setOfflineReviewStatusFilter] = useState<"pending" | "resolved" | "rejected">("pending");
     const [businessConfig, setBusinessConfig] = useState<BusinessConfiguration | null>(null);
-    const labels = getLabels(businessConfig?.business.business_type);
+    const labels = getLabels();
     const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
 
     const [customerLoyalty, setCustomerLoyalty] =

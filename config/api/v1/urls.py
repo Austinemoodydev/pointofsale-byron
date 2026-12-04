@@ -24,6 +24,11 @@ from rest_framework_simplejwt.views import (
 )
 from rest_framework_simplejwt.views import TokenObtainPairView
 from accounts.tokens import SessionTokenObtainPairSerializer
+from controlplane.views import (
+    TenantBillingCallbackAPIView,
+    TenantBillingSTKAPIView,
+    TenantBillingStatusAPIView,
+)
 
 
 class SessionTokenObtainPairView(TokenObtainPairView):
@@ -32,6 +37,9 @@ class SessionTokenObtainPairView(TokenObtainPairView):
 
 urlpatterns = [
     path("platform/", include("controlplane.urls")),
+    path("billing/status/", TenantBillingStatusAPIView.as_view(), name="billing-status"),
+    path("billing/stk/", TenantBillingSTKAPIView.as_view(), name="billing-stk"),
+    path("billing/mpesa/callback/<str:token>/", TenantBillingCallbackAPIView.as_view(), name="billing-mpesa-callback"),
     path("business/", include("businesses.urls")),
     path(
         "auth/onboard-business/",

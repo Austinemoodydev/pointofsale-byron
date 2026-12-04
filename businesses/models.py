@@ -52,16 +52,7 @@ class Business(models.Model):
     logo_url = models.URLField(blank=True, null=True)
 
     BUSINESS_TYPES = [
-        ("general_retail", "General retail shop"),
-        ("supermarket", "Supermarket / minimart"),
-        ("pharmacy", "Pharmacy / chemist"),
-        ("restaurant", "Restaurant / cafe"),
-        ("salon", "Salon / barber / services"),
-        ("hardware", "Hardware / building supplies"),
-        ("wholesale", "Wholesale / distribution"),
-        ("fashion", "Fashion / boutique"),
-        ("electronics", "Electronics / phones"),
-        ("other", "Other"),
+        ("general_retail", "Product-based retail"),
     ]
     business_type = models.CharField(
         max_length=30, choices=BUSINESS_TYPES, default="general_retail"

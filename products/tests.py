@@ -4,6 +4,7 @@ from rest_framework.test import APIClient
 
 from accounts.services import onboard_business
 from inventory.models import Stock, StockTransaction
+from inventory.services import record_stock_transaction
 from products.models import Category, Product, Unit, TaxClassification
 
 
@@ -15,6 +16,51 @@ class ProductImportWorkflowTests(TestCase):
         Unit.objects.create(business=self.tenant["business"], name="Piece", abbreviation="pc")
         self.client = APIClient()
         self.client.force_authenticate(self.tenant["owner"])
+
+    def test_product_create_generates_unique_sku_and_barcode_when_omitted(self):
+        payload = {
+            "name": "Auto-coded Soap",
+            "category": Category.objects.get(business=self.tenant["business"]).id,
+            "unit": Unit.objects.get(business=self.tenant["business"]).id,
+            "barcode": None,
+            "selling_price": "75.00",
+        }
+
+        first = self.client.post("/api/v1/products/", payload, format="json")
+        second = self.client.post("/api/v1/products/", payload, format="json")
+
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertTrue(first.data["sku"].startswith("DUK-SKU-"))
+        self.assertTrue(first.data["barcode"].startswith("DUK-BC-"))
+        self.assertNotEqual(first.data["sku"], second.data["sku"])
+        self.assertNotEqual(first.data["barcode"], second.data["barcode"])
+
+        labels = self.client.get(
+            "/api/v1/products/labels-pdf/",
+            {"ids": first.data["id"]},
+        )
+        self.assertEqual(labels.status_code, 200)
+        self.assertEqual(labels["Content-Type"], "application/pdf")
+        self.assertTrue(labels.content.startswith(b"%PDF-"))
+
+    def test_product_create_preserves_supplied_sku_and_barcode(self):
+        response = self.client.post(
+            "/api/v1/products/",
+            {
+                "name": "Manually coded Soap",
+                "sku": "SOAP-MANUAL",
+                "barcode": "123456789",
+                "category": Category.objects.get(business=self.tenant["business"]).id,
+                "unit": Unit.objects.get(business=self.tenant["business"]).id,
+                "selling_price": "75.00",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["sku"], "SOAP-MANUAL")
+        self.assertEqual(response.data["barcode"], "123456789")
 
     def upload(self, content, *, commit=False, mode="error"):
         upload = SimpleUploadedFile("products.csv", content.encode(), content_type="text/csv")
@@ -66,6 +112,11 @@ class ProductImportWorkflowTests(TestCase):
         product = Product.objects.create(
             business=self.tenant["business"], category=Category.objects.get(business=self.tenant["business"]),
             unit=Unit.objects.get(business=self.tenant["business"]), name="Perishable", sku="PER-1", selling_price=20,
+        )
+        record_stock_transaction(
+            business=self.tenant["business"], branch=self.tenant["branch"],
+            warehouse=self.tenant["warehouse"], product=product,
+            transaction_type="purchase", quantity=5, created_by=self.tenant["owner"],
         )
         response = self.client.post("/api/v1/inventory/batches/", {
             "warehouse": self.tenant["warehouse"].id, "product": product.id, "batch_number": "LOT-001",

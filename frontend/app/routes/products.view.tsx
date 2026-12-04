@@ -63,6 +63,8 @@ export default function ProductView() {
         useState<ProductVariant | null>(null);
     const [isSavingVariant, setIsSavingVariant] = useState(false);
     const [variantError, setVariantError] = useState("");
+    const [isPrintingBarcodeLabel, setIsPrintingBarcodeLabel] = useState(false);
+    const [barcodePrintError, setBarcodePrintError] = useState("");
 
     useEffect(() => {
         async function loadProduct() {
@@ -102,6 +104,20 @@ export default function ProductView() {
 
         void loadProduct();
     }, [productId]);
+
+    async function printBarcodeLabel() {
+        if (!product) return;
+        try {
+            setIsPrintingBarcodeLabel(true);
+            setBarcodePrintError("");
+            await productApi.printLabels([product.id]);
+        } catch (printError) {
+            console.error(printError);
+            setBarcodePrintError("Unable to prepare the barcode label. Please try again.");
+        } finally {
+            setIsPrintingBarcodeLabel(false);
+        }
+    }
 
     async function refreshProduct() {
         const data = await productApi.get(productId);
@@ -832,7 +848,21 @@ export default function ProductView() {
                                 >
                                     Print Codes
                                 </button>
+                                <button
+                                    type="button"
+                                    onClick={() => void printBarcodeLabel()}
+                                    disabled={isPrintingBarcodeLabel}
+                                    className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                    {isPrintingBarcodeLabel ? "Preparing label..." : "Print Barcode Label"}
+                                </button>
                             </div>
+
+                            {barcodePrintError && (
+                                <p className="mt-3 text-sm text-red-700" role="alert">
+                                    {barcodePrintError}
+                                </p>
+                            )}
 
                             <div className="mt-6 grid gap-6 lg:grid-cols-2">
                                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
@@ -858,7 +888,7 @@ export default function ProductView() {
                                             </p>
 
                                             <p className="mt-1 text-xs text-slate-500">
-                                                Edit this product and enter a barcode.
+                                                The printed label will use this product's SKU.
                                             </p>
                                         </div>
                                     )}

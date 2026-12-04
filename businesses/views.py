@@ -139,6 +139,10 @@ class BusinessConfigurationAPIView(APIView):
             serializer.is_valid(raise_exception=True)
         for serializer in serializers:
             serializer.save()
+        if requested_settings.get("onboarding_completed") is True:
+            from controlplane.services import start_tenant_trial
+
+            start_tenant_trial(business=instances["business"])
         owner_data = request.data.get("owner", {})
         if owner_data:
             request.user.first_name = owner_data.get(

@@ -16,6 +16,13 @@ DUKAOS_PUBLIC_API_URL = (
     os.getenv("DUKAOS_PUBLIC_API_URL")
     or config("DUKAOS_PUBLIC_API_URL", default="")
 ).rstrip("/")
+PLATFORM_MPESA_ENVIRONMENT = config("PLATFORM_MPESA_ENVIRONMENT", default="sandbox")
+PLATFORM_MPESA_ACCOUNT_TYPE = config("PLATFORM_MPESA_ACCOUNT_TYPE", default="paybill")
+PLATFORM_MPESA_SHORTCODE = config("PLATFORM_MPESA_SHORTCODE", default="")
+PLATFORM_MPESA_CONSUMER_KEY = config("PLATFORM_MPESA_CONSUMER_KEY", default="")
+PLATFORM_MPESA_CONSUMER_SECRET = config("PLATFORM_MPESA_CONSUMER_SECRET", default="")
+PLATFORM_MPESA_PASSKEY = config("PLATFORM_MPESA_PASSKEY", default="")
+PLATFORM_MPESA_CALLBACK_TOKEN = config("PLATFORM_MPESA_CALLBACK_TOKEN", default="")
 
 
 # Quick-start development settings - unsuitable for production
